@@ -132,6 +132,7 @@ export class TextRenderer {
     this.labelLayer = labelLayer;
     this.labelNodes = new Map();
     this.labelOrder = new WeakMap();
+    this.namesPending = false;
     this.pills = new Map();
     this.viewport = { width: 1, height: 1, focal: 1 };
     this.metrics = { visibleGlyphs: 0, totalGlyphs: 0, projectionMs: 0, renderMs: 0, labelMs: 0, placeLabelMs: 0, placeRenderMs: 0, visibleMarkers: 0, labelledPlaces: 0, visibleLabels: 0, silhouetteLabels: 0, fallbackLabels: 0 };
@@ -479,7 +480,9 @@ export class TextRenderer {
       if (!point.visible) continue;
       const text = country.name.toUpperCase();
       const measured = this.labelMetrics?.get(text);
-      if (!measured) throw new Error('Country labels must be prepared before drawing.');
+      // While the app is still preparing names in idle slices (namesPending),
+      // a country without metrics simply waits for a later frame.
+      if (!measured) { if (this.namesPending) continue; throw new Error('Country labels must be prepared before drawing.'); }
       const lines = placeSilhouetteName(text, role, measured, (slots.get(country.id) || []).filter(slot => inside(slot, safe)), point);
       if (!lines || lines.some(line => occupied.some(other => boxesOverlap(line.box, other)))) {
         fallback.push({ country, point, measured });

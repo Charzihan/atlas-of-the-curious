@@ -18,7 +18,7 @@ function place(node, transform) {
 
 export class PlaceLayer {
   constructor(stage, layer, places, roles, colors, { standalone = false, onInspect = () => {},
-    placeHref = id => `../#/place/${encodeURIComponent(id)}`, onCluster = null, onCrowded = null } = {}) {
+    placeHref = id => `../#/place/${encodeURIComponent(id)}`, onCluster = null, onCrowded = null, spacedText = false } = {}) {
     this.placeHref = placeHref;
     this.ringFont = roles['map-label'].font.replace(/[\d.]+px/, '8px');
     this.categoryLabels = new Map((globalThis.ATLAS_DATA?.categories || []).map(category => [category.id, category.label]));
@@ -52,9 +52,11 @@ export class PlaceLayer {
     this.plans = new Map();
     // The fallback canvas path uses cached prefix advances, including tracking
     // once. Possible whole-word lines are finite and prepared before animation.
+    // A canvas that spaces letters itself (`spacedText`: ctx.letterSpacing,
+    // which draw checks again) never reads them, and skips this work.
     const role = roles['map-label'];
     for (const place of places) {
-      const words = place.name.toUpperCase().split(/\s+/);
+      const words = spacedText ? [] : place.name.toUpperCase().split(/\s+/);
       for (let start = 0; start < words.length; start++) for (let end = start + 1; end <= words.length; end++) {
         const text = words.slice(start, end).join(' ');
         if (this.plans.has(text)) continue;

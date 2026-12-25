@@ -390,6 +390,23 @@ function setActive(next) {
   if (!active) { placeLayer?.hide(); pointers.clear(); }
   seenChanged();
 }
+/** Measure country names a few at a time, in idle time or at the latest
+ * every 100 ms, about 4 ms a slice. Until the last one is in, the renderer
+ * draws the names it has (namesPending). */
+function prepareNamesWhenIdle(countries) {
+  const idle = typeof requestIdleCallback === 'function' ? callback => requestIdleCallback(callback, { timeout: 100 }) : callback => setTimeout(callback, 0);
+  let next = 0;
+  renderer.namesPending = true;
+  const slice = () => {
+    const start = performance.now();
+    do { renderer.prepareLabels(countries.slice(next, next + 3)); next += 3; }
+    while (next < countries.length && performance.now() - start < 4);
+    if (next < countries.length) idle(slice);
+    else renderer.namesPending = false;
+    if (level.labels) invalidate();
+  };
+  idle(slice);
+}
 /** The atlas's globe without its map data: one calm sentence, a way to try
  * again and the way back to the flat map. Resolves with the geography once a
  * retry succeeds; the cause goes to the console, not into the sentence. */
@@ -438,6 +455,7 @@ async function main({ embedded = false } = {}) {
     readCategoryColors(document, window.ATLAS_DATA.categories), {
       standalone: document.documentElement.hasAttribute('data-standalone'), onInspect: () => setRotation(false),
       placeHref: embedded ? id => `#/place/${encodeURIComponent(id)}` : undefined,
+      spacedText: renderer.nativeSpacing,
       // On a stage with no room for a place card clear of its ring (a phone's),
       // the globe turns until the ring has risen `lift` pixels: near the
       // centre of the view a pixel is (distance - 1) / focal radians.
@@ -566,7 +584,14 @@ async function main({ embedded = false } = {}) {
       $('data-error').hidden = false;
     }
   }
-  renderer.prepareLabels(geography ? geography.labels() : syntheticGeography.labels());
+  // Country names show only at Countries detail, and measuring all of them
+  // is the longest task of opening the globe. The atlas's globe opens at
+  // Planet detail, so there it starts turning first and measures the names in
+  // idle slices; a link to a place opens at Countries and measures them now,
+  // as the globe page always does.
+  const countries = geography ? geography.labels() : syntheticGeography.labels();
+  if (embedded && !parsePlaceHash(location.hash, hashPrefix)) prepareNamesWhenIdle(countries);
+  else renderer.prepareLabels(countries);
   const stageSize = $('globe-stage').getBoundingClientRect();
   resize(stageSize.width, stageSize.height);
   $('loading').hidden = true;

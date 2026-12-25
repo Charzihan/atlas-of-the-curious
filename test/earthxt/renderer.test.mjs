@@ -134,6 +134,31 @@ test('projected country labels are visible, in bounds, and do not overlap', () =
   } finally { globalThis.document = previousDocument; }
 });
 
+test('names still being prepared are drawn as they arrive; unprepared names are otherwise an error', () => {
+  const marks = [];
+  const context = { setTransform() {}, clearRect() { marks.length = 0; }, fillRect() {},
+    measureText(text) { return { width: [...text].length * 6, actualBoundingBoxLeft: 0, actualBoundingBoxRight: [...text].length * 6, actualBoundingBoxAscent: 7, actualBoundingBoxDescent: 1 }; },
+    fillText(text, x, y) { marks.push({ text, x, y }); } };
+  const renderer = new TextRenderer({ getContext: () => context }, { append() {} }, fonts);
+  renderer.resize(1000, 800);
+  const camera = { latitude: 18, longitude: 15, distance: 2.05 }, options = { labels: true };
+  const previous = globalThis.document;
+  globalThis.document = { createElement: () => ({ style: {}, hidden: true }) };
+  try {
+    assert.throws(() => renderer.draw(camera, LEVELS[2], data, options), /must be prepared/);
+    const countries = [...data.labels()].sort((a, b) => a.rank - b.rank || a.id - b.id);
+    renderer.namesPending = true;
+    assert.equal(renderer.draw(camera, LEVELS[2], data, options).visibleLabels, 0, 'no name is ready yet, and that is not an error');
+    renderer.prepareLabels(countries.slice(0, 60));
+    const some = renderer.draw(camera, LEVELS[2], data, options).visibleLabels;
+    assert.ok(some > 0, 'the names prepared so far are drawn');
+    const ready = new Set(countries.slice(0, 60).map(country => country.name.toUpperCase()));
+    assert.ok(renderer.labelPlacements.every(label => ready.has(label.name)));
+    renderer.prepareLabels(countries);
+    renderer.namesPending = false;
+    assert.ok(renderer.draw(camera, LEVELS[2], data, options).visibleLabels >= some);
+  } finally { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; }
+});
 test('maximal row runs respect ids, ocean, grid edges, inset and minimum length', () => {
   const ids = Uint8Array.from([
     1, 1, 1, 1, 1, 0, 2, 2, 2, 2, 2, 2,
