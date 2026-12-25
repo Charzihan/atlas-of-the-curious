@@ -220,6 +220,44 @@ await check("stepping to the next note moves the hash with it", async (expect) =
   return context;
 });
 
+await check("the Flat button leaves an address that matches the filter on screen", async (expect) => {
+  // A search typed over the globe is kept by the entry the Flat button returns to.
+  const a = await open("/#/");
+  await a.page.click('[data-view-target="globe"]');
+  await a.page.fill("#search-input", "salt");
+  await a.page.waitForFunction(() => new URLSearchParams(location.search).get("q") === "salt", null, { timeout: 5000 });
+  await a.page.click('[data-view-target="flat"]');
+  await a.page.waitForTimeout(500);
+  const typed = await state(a.page);
+  const view = () => document.getElementById("text-atlas").dataset.view;
+  expect(await a.page.evaluate(view) === "flat", "the globe is still showing after Flat");
+  expect(typed.hash === "#/" && new URLSearchParams(typed.search).get("q") === "salt" && typed.query === "salt",
+    `the search box says "${typed.query}" under ${typed.search}${typed.hash}`);
+  expect(!a.errors.length, a.errors.join("; "));
+  await a.context.close();
+  // A search cleared over the globe does not come back.
+  const b = await open("/?q=salt#/");
+  await b.page.click('[data-view-target="globe"]');
+  await b.page.fill("#search-input", "");
+  await b.page.waitForFunction(() => !new URLSearchParams(location.search).has("q"), null, { timeout: 5000 });
+  await b.page.click('[data-view-target="flat"]');
+  await b.page.waitForTimeout(500);
+  const cleared = await state(b.page);
+  expect(await b.page.evaluate(view) === "flat", "the globe is still showing after Flat");
+  expect(cleared.hash === "#/" && !new URLSearchParams(cleared.search).has("q") && cleared.cards.length === DATA.places.length,
+    `${cleared.cards.length} cards under ${cleared.search}${cleared.hash}`);
+  expect(!b.errors.length, b.errors.join("; "));
+  await b.context.close();
+  // A stale link under the globe: Flat shows the flat map whatever the hash is.
+  const c = await open("/#/read/no-such-place");
+  await c.page.click('[data-view-target="globe"]');
+  await c.page.click('[data-view-target="flat"]');
+  await c.page.waitForTimeout(500);
+  expect(await c.page.evaluate(view) === "flat", "after a stale link, Flat left the globe showing");
+  expect(!c.errors.length, c.errors.join("; "));
+  return c.context;
+});
+
 /* ---------------------------------------------------------------------- *
  * The full-screen layout                                                 *
  * ---------------------------------------------------------------------- */

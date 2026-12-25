@@ -1523,7 +1523,9 @@
     if (m) {
       var id = decodeId(m[1]);
       if (placesById.has(id)) {
-        openDialog(id);
+        // Already showing: a traversal is announced twice (popstate, then
+        // hashchange), and the second must not lay the note out again.
+        if (!(dialog.open && dialogPlaceId() === id)) openDialog(id);
         return;
       }
     }
@@ -1680,6 +1682,16 @@
   });
 
   window.addEventListener("hashchange", route);
+  // Back and Forward. Two entries can differ in their query string as well as
+  // their hash (the filter rewrites only the entry it is changed on), and a
+  // browser then fires no hashchange at all, so the route is read here too.
+  // The filter on screen is the truth: the entry arrived at takes it, instead
+  // of bringing back a search that was cleared or dropping one that is shown.
+  window.addEventListener("popstate", function () {
+    syncStateToUrl();
+    route();
+    syncTitle();
+  });
 
   // --- Grid interaction: hover anchor + expand in place -------------------
   // The pointer's last card is remembered (not cleared on mouseleave): a chip
