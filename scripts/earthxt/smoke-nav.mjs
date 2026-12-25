@@ -142,8 +142,69 @@ try {
     assert.ok(await roomy());
     await context.close();
   }
+  // A globe nobody can see draws nothing. Motion is left on here, so the
+  // globe turns by itself whenever it is in view.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    const frame = () => page.evaluate(() => EARTHXT_DEBUG.snapshot().frameNumber);
+    const turning = async why => {
+      const from = await frame();
+      await page.waitForFunction(n => EARTHXT_DEBUG.snapshot().frameNumber >= n + 3, from, { timeout: 10000 }).catch(() => assert.fail(why));
+    };
+    const resting = async why => {
+      await page.waitForTimeout(250); // observers report asynchronously
+      const from = await frame();
+      await page.waitForTimeout(700);
+      assert.equal(await frame(), from, why);
+    };
+    await page.goto(`${server.origin}/#/globe`);
+    await page.waitForFunction(() => window.EARTHXT_DEBUG?.snapshot().visibleGlyphs > 500);
+    assert.equal(await page.evaluate(() => EARTHXT_DEBUG.snapshot().autoRotate), true);
+    await turning('the globe turns while it is in view');
+    // Down among the cards, past the last of the stage.
+    await page.evaluate(() => scrollTo(0, document.getElementById('globe-stage').getBoundingClientRect().bottom + scrollY + 40));
+    assert.ok(await page.evaluate(() => document.getElementById('globe-stage').getBoundingClientRect().bottom < 0));
+    await resting('a globe scrolled out of view draws nothing');
+    await page.evaluate(() => scrollTo(0, 0));
+    await turning('the globe turns again when scrolled back into view');
+    // Under the field guide, an opaque full-page reader.
+    await page.evaluate(() => { location.hash = '#/read/istanbul'; });
+    await page.waitForFunction(() => document.body.classList.contains('is-reading'));
+    await resting('a globe under the field guide draws nothing');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.body.classList.contains('is-reading'));
+    await turning('the globe turns again when the field guide closes');
+    // Under a field note.
+    await page.evaluate(() => { location.hash = '#/place/istanbul'; });
+    await page.waitForFunction(() => document.getElementById('place-dialog').open);
+    await resting('a globe under a field note draws nothing');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('place-dialog').open);
+    await turning('the globe turns again when the field note closes');
+    // A still globe is not redrawn at every step of a page scroll: at most
+    // once when the header's shadow on it comes to rest.
+    await page.locator('#motion-toggle').click();
+    await page.waitForTimeout(400);
+    const still = await frame();
+    // One scroll step per frame, from inside the page, so the steps cannot
+    // drift apart on a busy machine.
+    const steps = await page.evaluate(async () => {
+      let events = 0;
+      const count = () => events++;
+      addEventListener('scroll', count);
+      for (let step = 0; step < 20; step++) { scrollBy({ top: 12, behavior: 'instant' }); await new Promise(resolve => requestAnimationFrame(resolve)); }
+      removeEventListener('scroll', count);
+      return events;
+    });
+    assert.ok(steps >= 10 && await page.evaluate(() => scrollY) >= 200, 'the page scrolled step by step');
+    await page.waitForTimeout(400);
+    assert.ok(await frame() - still <= 2, `a still globe redrew ${await frame() - still} times across ${steps} scroll steps`);
+    await context.close();
+  }
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, dialog and marker links, old-URL redirect, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
+  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, dialog and marker links, old-URL redirect, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
 } catch (error) {
   console.error(`Globe navigation smoke failed: ${error.message}`);
   process.exitCode = 1;

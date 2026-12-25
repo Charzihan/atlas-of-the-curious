@@ -39,6 +39,13 @@ let pinchDistance = 0;
 let placeLayer;
 let active = true;
 let embeddedMode = false;
+// A globe nobody can see draws nothing: its tab is hidden, the atlas shows
+// the flat map, the stage is scrolled away, or the field guide or a field
+// note lies over the page. Being seen again resumes with one fresh frame.
+let onScreen = true, covered = false, measureExclusions = null;
+// `ready` once the geography is in and the first frame may be drawn.
+let ready = false, wasSeen = false;
+const unseen = () => !ready || document.hidden || !active || !onScreen || covered;
 const places = globePlaces(window.ATLAS_DATA?.places || []);
 
 function setRotation(enabled) {
@@ -149,7 +156,7 @@ function updateMetrics() {
 }
 function frame(time) {
   frameId = 0;
-  if (document.hidden || !active) return;
+  if (unseen()) return;
   const dt = lastTime ? Math.min((time - lastTime) / 1000, 0.06) : 0;
   lastTime = time;
   if (state.autoRotate && pointers.size === 0) {
@@ -320,21 +327,41 @@ function setupControls() {
     });
   }
   reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) setRotation(false); dirty = true; });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { cancelAnimationFrame(frameId); frameId = 0; }
-    else resume();
-  });
+  document.addEventListener('visibilitychange', seenChanged);
+  // Scrolled out of view (the atlas's cards lie below the globe).
+  if (typeof IntersectionObserver === 'function') {
+    new IntersectionObserver(entries => { onScreen = entries[entries.length - 1].isIntersecting; seenChanged(); }, { threshold: 0.02 }).observe($('globe-stage'));
+  }
+  // Under the atlas's field guide (an opaque full-page reader, js/reader.js)
+  // or its field-note dialog (js/dialog.js). Neither announces itself, so
+  // their open state is watched where it lives: a body class and `open`.
+  const note = $('place-dialog');
+  const cover = () => { covered = document.body.classList.contains('is-reading') || Boolean(note?.open); seenChanged(); };
+  if (typeof MutationObserver === 'function' && (note || $('reader'))) {
+    const watch = new MutationObserver(cover);
+    watch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    if (note) watch.observe(note, { attributes: true, attributeFilter: ['open'] });
+    cover();
+  }
+}
+function seenChanged() {
+  const seen = !unseen();
+  if (seen === wasSeen) return;
+  wasSeen = seen;
+  if (seen) resume();
+  else { cancelAnimationFrame(frameId); frameId = 0; }
 }
 function resume() {
-  if (!active || !renderer) return;
+  // The page may have scrolled or reflowed under the floating controls.
+  measureExclusions?.();
   lastTime = 0; metricTime = performance.now(); renderedFrames = 0; projectionSum = 0; renderSum = 0; labelSum = 0; dirty = true;
   if (!frameId) frameId = requestAnimationFrame(frame);
 }
 /** Show or hide the globe without tearing it down: a hidden globe draws nothing. */
 function setActive(next) {
   active = next;
-  if (!active) { cancelAnimationFrame(frameId); frameId = 0; placeLayer?.hide(); pointers.clear(); }
-  else resume();
+  if (!active) { placeLayer?.hide(); pointers.clear(); }
+  seenChanged();
 }
 /**
  * Start the globe in the current document. The globe page calls it on load;
@@ -376,11 +403,19 @@ async function main({ embedded = false } = {}) {
     // Everything that floats over the stage: the control bars, and on the
     // full-screen globe the header's brand and search and the corner legend.
     const floating = () => [...document.querySelectorAll('.globe-controls, .view-tools, #atlas-filter, .site-header .brand, .site-header .search, .atlas-foot')];
-    const measureExclusions = () => {
+    // Only a rectangle that moved asks for a new frame, and an unseen globe
+    // is measured when it is seen again (resume).
+    let measured = '';
+    measureExclusions = () => {
+      if (unseen()) return;
       const base = stageEl.getBoundingClientRect();
-      renderer.exclusions = floating().filter(el => !el.hidden && el.getClientRects().length).map(el => el.getBoundingClientRect())
+      const zones = floating().filter(el => !el.hidden && el.getClientRects().length).map(el => el.getBoundingClientRect())
         .filter(r => r.width && r.right > base.left && r.left < base.right && r.bottom > base.top && r.top < base.bottom)
         .map(r => ({ x: r.left - base.left - 6, y: r.top - base.top - 6, width: r.width + 12, height: r.height + 12 }));
+      const key = JSON.stringify(zones);
+      if (key === measured) return;
+      measured = key;
+      renderer.exclusions = zones;
       dirty = true;
     };
     if (typeof ResizeObserver === 'function') {
@@ -390,10 +425,13 @@ async function main({ embedded = false } = {}) {
     }
     window.addEventListener('atlas:filter', () => requestAnimationFrame(measureExclusions));
     window.addEventListener('atlas:view', event => { if (event.detail === 'globe') requestAnimationFrame(measureExclusions); });
-    // The floating header stays put while the page scrolls under it.
-    let exclusionFrame = 0;
+    // The floating header stays put while the page scrolls under it. Names
+    // move out of its way once the scroll comes to rest, not at every step:
+    // a still globe is not redrawn all the way down the page.
+    let scrollRest = 0;
     window.addEventListener('scroll', () => {
-      if (!exclusionFrame) exclusionFrame = requestAnimationFrame(() => { exclusionFrame = 0; measureExclusions(); });
+      clearTimeout(scrollRest);
+      scrollRest = setTimeout(measureExclusions, 140);
     }, { passive: true });
     // The page's Pause motion is the one authority: it holds rotation (and the
     // ocean) still, disables Auto-rotate meanwhile, and Resume restores
@@ -488,7 +526,8 @@ async function main({ embedded = false } = {}) {
   window.addEventListener('hashchange', openHash);
   openHash();
   updateMetrics();
-  if (active && !frameId) frameId = requestAnimationFrame(frame);
+  ready = true;
+  seenChanged();
 }
 export function mountGlobe(options) {
   return main(options).then(() => ({ setActive }), error => {
