@@ -51,8 +51,8 @@ Without a browser, from a fresh clone after `pnpm install`:
 | --- | --- |
 | `pnpm check` | Everything in this table, in order. Under ten seconds. |
 | `node scripts/validate-data.mjs` | The dataset: required fields, ids, coordinates, colours shared with the CSS, a country outline for every place, and the place counts written into `index.html`. |
-| `pnpm test` | Unit tests (Node's test runner): the globe engine, packaging, the service worker's precache list, the flat map's baked relief. Writes `dist/` and `earthxt-standalone.html`, both git-ignored. Two tests that rebuild the committed geography byte for byte skip unless the git-ignored sources in `data/` are present. |
-| `node scripts/checks/clouds.mjs` | The cloud generator's geometry. |
+| `pnpm test` | Unit tests (Node's test runner): the globe engine, packaging, the service worker's precache list, the flat map's baked relief, the map-reading and cloud geometry. Writes `dist/` and `earthxt-standalone.html`, both git-ignored. Two tests that rebuild the committed geography byte for byte skip unless the git-ignored sources in `data/` are present. |
+| `node scripts/checks/clouds.mjs` | The cloud generator's geometry, with four sample clouds printed. |
 | `pnpm check:generated` | `places/` and `vendor/pretext/` match what their generators produce. Leaves the tree as it found it. |
 
 In headless Chromium (Playwright; install it once with `pnpm exec playwright install --with-deps chromium`):
@@ -60,15 +60,17 @@ In headless Chromium (Playwright; install it once with `pnpm exec playwright ins
 | Command | What it checks | Takes |
 | --- | --- | --- |
 | `pnpm validate` | The dataset checks, then text overflow and line breaks with a real font engine. Without a browser the second half is skipped with a warning; `node scripts/check-text.mjs --strict` makes that an error. | 15 s |
+| `pnpm smoke:shell` | URL state (shared `?cat=`, `?q=`, `?sort=` links, place and reader hashes, broken links) and the full-screen layout at 1280px and 1099px. Checks listed as pending in the script describe fixes that are not merged yet; `--strict` enforces them. | 30 s |
 | `pnpm smoke:nav` | The flat map and the globe on one page: the switch, Back, deep links, the shared filter. | 1 min |
 | `pnpm smoke:earthxt` | The globe: all detail levels, input, Serif mode, the standalone file. Builds `dist/` first. | 1 min |
-| `pnpm smoke` | The atlas: no console errors, no label overlaps, card layout, the dialog, the reader and the notebook, the sea, the clouds. Run it after layout, font or map changes. | 10 min |
+| `pnpm smoke` | The atlas: no console errors, no label overlaps, card layout, the dialog, the reader and the notebook, the sea, stories set into countries, the clouds, an offline reload. Run it after layout, font or map changes. | 12 min |
 
 Things to know about the browser suites:
 
-- **`pnpm smoke` rewrites tracked screenshots** (`docs/screenshots/clouds-1280.png` and `clouds-zoom.png`). Put them back with `git checkout -- docs/screenshots` unless the picture is what you changed.
+- **Screenshots go to `test-results/screenshots/`**, which is git-ignored. The committed pictures in `docs/screenshots/` are only rewritten when you ask: `ATLAS_UPDATE_SCREENSHOTS=1 pnpm smoke`.
 - **Frame-time budgets depend on the machine.** They measure main-thread CPU time per frame, not the interval between frames, so a slow compositor or a busy machine does not move them much, but a much slower processor will. `ATLAS_TIMING=report pnpm smoke` prints a missed budget as a warning instead of failing; `ATLAS_TIMING=off` does not judge them. Every other check is enforced in all three modes. CI runs with `report`.
-- `scripts/checks/run-sea.mjs`, `run-clouds.mjs` and `run-map-art.mjs` run one part of the suite on its own. `run-map-art.mjs` also runs checks that `pnpm smoke` does not (the serif frame budget, geolocation, an offline reload); it rewrites five more screenshots.
+- `scripts/checks/run-sea.mjs`, `run-clouds.mjs` and `run-map-art.mjs` run one part of `pnpm smoke` on its own, for a faster loop.
+- A group of checks that throws is reported and the run goes on to the next group, so one failure does not hide the rest.
 
 `.github/workflows/ci.yml` runs `pnpm check` and then the browser suites on every pull request and push to `main`.
 
@@ -100,7 +102,7 @@ manifest.webmanifest    install metadata
 sw.js                   offline cache
 server.mjs              the local static server behind pnpm start
 scripts/, test/         builders, validation, unit tests and browser checks
-docs/                   development roadmap, handoff notes, screenshots
+docs/                   history: the original roadmap, a handoff note, screenshots
 .github/workflows/      CI
 ```
 
@@ -117,4 +119,4 @@ docs/                   development roadmap, handoff notes, screenshots
 - **Relief:** [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) and the [Copernicus GLO-90 DEM](https://registry.opendata.aws/copernicus-dem/). The full required attribution is in [`earthxt/data/README.md`](earthxt/data/README.md).
 - **Text measurement:** [`@chenglou/pretext`](https://github.com/chenglou/pretext), MIT licence.
 
-More background: [`earthxt/README.md`](earthxt/README.md) covers the globe, and [`docs/`](docs/) holds the development roadmap and handoff notes.
+More background: [`earthxt/README.md`](earthxt/README.md) covers the globe. [`docs/`](docs/) holds the original development roadmap and a handoff note from September 2026; both are kept as history and describe the project as it was then.
