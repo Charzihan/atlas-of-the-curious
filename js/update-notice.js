@@ -16,7 +16,13 @@
    cache has never held is fetched from the network, so the notice also
    reaches a visitor whose page is still running the previous js/app.js. For
    the same reason it leans only on styles the site has long had (.toast,
-   .ghost-btn) and sets the one thing they lack itself. */
+   .ghost-btn) and sets the one thing they lack itself.
+
+   A field note is a modal dialog and the field guide covers the page: under
+   either, a notice in <body> is out of sight, out of reach and (under the
+   dialog) inert, so unannounced. Those are the moments it was written for,
+   so it lives inside whichever of them is open and moves as they open and
+   close. */
 (function () {
   "use strict";
   if (!("serviceWorker" in navigator) || !navigator.serviceWorker) return;
@@ -24,12 +30,36 @@
   var controlled = !!workers.controller;
   var shown = false;
 
+  // Where the notice can be seen and used right now: the open modal dialog,
+  // else the open field guide, else the page.
+  function host() {
+    var modal = null;
+    try { modal = document.querySelector("dialog:modal"); }
+    catch (e) { modal = document.querySelector("dialog[open]"); } // no :modal yet
+    if (modal) return modal;
+    var reader = document.getElementById("reader");
+    return reader && !reader.hidden ? reader : document.body;
+  }
+
   function show() {
     var notice = document.createElement("div");
     notice.className = "toast update-notice";
     notice.setAttribute("role", "status");
     notice.style.pointerEvents = "auto"; // .toast is a passing message; this one has buttons
-    document.body.appendChild(notice);
+    host().appendChild(notice);
+
+    // Neither the dialog nor the field guide says when it opens or closes;
+    // their state is watched where it lives (`open`, and the body's class).
+    var watch = null;
+    if (typeof MutationObserver === "function") {
+      watch = new MutationObserver(function () {
+        var next = host();
+        if (notice.parentNode && notice.parentNode !== next) next.appendChild(notice);
+      });
+      watch.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+      var dialogs = document.querySelectorAll("dialog");
+      for (var i = 0; i < dialogs.length; i++) watch.observe(dialogs[i], { attributes: true, attributeFilter: ["open"] });
+    }
 
     var text = document.createElement("span");
     text.textContent = "A newer version of the atlas is ready.";
@@ -42,7 +72,10 @@
     later.type = "button";
     later.className = "ghost-btn";
     later.textContent = "Later";
-    later.addEventListener("click", function () { notice.remove(); });
+    later.addEventListener("click", function () {
+      if (watch) watch.disconnect();
+      notice.remove();
+    });
 
     // Filled a moment after the status region exists, so it is announced.
     setTimeout(function () {
