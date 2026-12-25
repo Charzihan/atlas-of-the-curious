@@ -223,7 +223,19 @@ test('offline navigations get their own page or a redirect to one that works, at
       for (const [key, value] of Object.entries(expected)) assert.equal(response[key], value, path);
     }
   }
-  // With nothing stored at all the root cannot redirect to itself.
+  // With nothing stored at all the root cannot redirect to itself, and the
+  // globe page falls back to the root like any other.
   const empty = worker({ scope: SUB, fetch: offline });
   assert.equal((await empty.navigate(SUB)).error, true);
+  assert.equal((await empty.navigate(`${SUB}earthxt/`)).redirect, SUB);
+});
+
+test('requests for another project of the same origin are left to the browser', async () => {
+  const sw = worker({ scope: SUB });
+  await sw.install();
+  const count = sw.requests.length;
+  assert.equal(await sw.request(`${ROOT}/another-project/app.js`), undefined);
+  assert.equal(await sw.navigate(`${ROOT}/another-project/`), undefined);
+  assert.equal(sw.requests.length, count);
+  assert.ok(![...sw.own().keys()].some(key => key.includes('another-project')));
 });
