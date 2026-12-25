@@ -14,8 +14,9 @@
         (checkLabels) and once from the painted DOM boxes mapped back onto the
         grid (checkPainted), and at least MIN_LABELS names are actually placed.
      2. No tagline in the hover card ends on a one-word last line, for all 40.
-     3. A scripted zoom from 1× to 2.5× over 60 frames stays smooth. See
-        PERF_NOTE below for what "smooth" can mean in headless Chromium.
+     3. A scripted zoom from 1× to 2.5× over 60 frames stays cheap. See
+        PERF_NOTE below for what is measured (main-thread CPU per frame, not
+        the interval between frames) and why.
      4. At 1×, 1.5× and 2.5× every ocean line stays inside its named water's
         extent, including stacked lines; the Mediterranean is always present.
 
@@ -92,8 +93,22 @@
    page visits of their own — and are driven from main() through
    `runReaderChecks`; see the header of that file for what they prove.
 
-   Run: pnpm smoke  (or: node scripts/smoke.mjs) */
-import { startServer, launchChromium, INSTALL_HINT } from "./browser-harness.mjs";
+   Timing. Every frame-time budget in this suite and in scripts/checks/*.mjs
+   goes through `timingCheck` (scripts/browser-harness.mjs), so
+   ATLAS_TIMING=report turns a missed budget into a warning and ATLAS_TIMING=off
+   stops judging them; the default enforces them. The functional and
+   count-based checks are enforced in every mode.
+
+   Side effects: scripts/checks/clouds.mjs and scripts/checks/map-art-extra.mjs
+   rewrite tracked screenshots under docs/screenshots/. Put them back with
+   `git checkout -- docs/screenshots` unless the picture is what you changed.
+
+   Run: pnpm smoke  (or: node scripts/smoke.mjs); about ten minutes. */
+import {
+  startServer, launchChromium, INSTALL_HINT,
+  timingCheck, describeTimingMode, timingMissCount, TIMING_MODE,
+  cpuMeter, cheapest, fmtCpu
+} from "./browser-harness.mjs";
 import { runSeaChecks, reportSeaChecks } from "./checks/sea.mjs";
 import { runOceanChecks } from "./checks/ocean.mjs";
 import { runMapArtChecks } from "./checks/map-art.mjs";
@@ -120,21 +135,50 @@ const BENIGN_CONSOLE = [
 const isBenign = (text) => BENIGN_CONSOLE.some((re) => re.test(text));
 
 const fmt = (n) => Math.round(n * 100) / 100;
+// The value nine tenths of the samples do not exceed (0 for none).
+const p90 = (values) => {
+  const sorted = values.slice().sort((a, b) => a - b);
+  return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))] : 0;
+};
 
 // Phase 1 thresholds.
 const LABEL_ZOOMS = [1, 1.5, 2.5];
 // 40 places; the ones with no sea within four cells of the dot (Petra, the
 // Libyan Glass Desert, Zhangjiajie…) legitimately go unlabelled.
 const MIN_LABELS = 21;
-// PERF_NOTE: headless Chromium serves requestAnimationFrame off the vsync
-// clock, so the frame interval floors at ~16.7ms no matter how little work the
-// page does — an "average frame under 16ms" is unreachable there even with the
-// map switched off. So the run below measures the same 60-frame zoom twice,
-// once with the labels on and once with ?noflags=labels,oceanLabels, and holds
-// the labels to the delta between them plus the actual placement cost.
-const MAX_FRAME_MS = 20;          // absolute ceiling on the average frame
-const MAX_FRAME_OVERHEAD_MS = 4;  // what the labels may add to that average
-const MAX_PLACEMENT_MS = 8;       // average cost of one placement pass
+/* PERF_NOTE: what the zoom budget measures.
+
+   The interval between two requestAnimationFrame callbacks is not the cost of
+   a frame. Headless Chromium serves rAF off the vsync clock, so it floors at
+   16.7ms; without a GPU the software compositor sets it (27–28ms at 1280x800
+   on the machine this was calibrated on, with the labels off and the page's
+   own frame() taking 3ms); and a second job on the machine doubles it. The
+   old budgets — "average interval ≤ 20ms", "labels add ≤ 4ms to it" — were
+   therefore red on that machine before the labels were involved at all.
+
+   So the zoom is held to main-thread CPU time per frame instead, read from
+   CDP (see cpuMeter in scripts/browser-harness.mjs). The same 60-frame zoom
+   runs in two fresh page visits that differ only in the flags — labels on,
+   and ?noflags=labels,oceanLabels — three times each, and the cheapest sample
+   of each counts. Twelve samples on the calibration machine (4 cores, no GPU,
+   load average 12 while they ran):
+
+       labels on    task 19.98–20.94ms  script 3.62–3.74ms  (one outlier 23.30/4.48)
+       labels off   task 16.04–17.52ms  script 2.93–3.27ms  (one outlier 19.75/3.60)
+       so the labels cost about 3.6–4.2ms of main-thread time per zoom frame
+
+   A later full run under the same load read 18.79/3.34 with the labels and
+   14.30/2.70 without (4.49ms between them). Each budget is the worst of those
+   cheapest-of-three readings with a quarter to a third on top, so run-to-run
+   noise (about 5%) passes and a real regression — a second placement pass per
+   frame, a layout forced inside the loop — does not. The intervals are still
+   printed, as a description of the machine. */
+const ZOOM_SAMPLES = 3;
+const ZOOM_FRAME_CPU_BUDGET = { script: 5, task: 26 }; // one zoom frame, labels on
+const MAX_LABEL_CPU_MS = 6;       // what the labels may add to a zoom frame's tasks
+// The engine's own stopwatch around one placement pass (performance.now inside
+// js/map.js), so already a cost and not an interval: 1–2ms on that machine.
+const MAX_PLACEMENT_MS = 8;
 
 // Phase 3 thresholds.
 // The three widths done-when 1 names, each in its own page visit.
@@ -147,7 +191,13 @@ const DIALOG_VIEWPORTS = [
 const MAX_RIVER_RUN = 3;
 // Sub-pixel slack between what pretext computed and what Chromium painted.
 const BOX_EPS = 1;
-// One open() must stay cheap enough to feel instant.
+// One open() must stay cheap enough to feel instant. The stopwatch is wall-clock
+// time around the synchronous call, so a garbage collection or a slice lost to
+// another process lands on whichever open it interrupts. The budget is
+// therefore held by the 90th percentile of a viewport's opens (the slowest
+// tenth is printed, not judged): on the calibration machine the slowest of 40
+// was 41–56ms on a quiet run and 120ms with the load average at 9, while a
+// slower open() moves all 40.
 const MAX_OPEN_MS = 60;
 
 // Phase 4 thresholds.
@@ -243,7 +293,9 @@ const settleFrames = (page, n = 2) =>
  * ---------------------------------------------------------------------- */
 
 // One scripted zoom from 1× to 2.5× over 60 frames, reporting the frame
-// intervals and how much time the label placement itself took.
+// intervals (printed, not judged) and how much time the label placement itself
+// took. What the frames cost the main thread is measured around this from the
+// Node side.
 const ZOOM_RUN = `(async () => {
   const D = window.ATLAS_MAP_DEBUG;
   D.setZoom(1);
@@ -614,7 +666,7 @@ function dialogSweep(eps) {
     lineCounts: [], chipCounts: { chips: 0, fields: 0, plain: 0 },
     hyphenated: 0, dropCaps: 0, pullQuotes: 0, fullBleed: 0,
     native: { shown: 0, expected: 0, dirs: {}, wrong: [] },
-    maxOpenMs: 0, a11y: { storyMismatch: [], factMismatch: [], exposedLines: 0,
+    maxOpenMs: 0, openMs: [], a11y: { storyMismatch: [], factMismatch: [], exposedLines: 0,
                           nameMismatch: [], hiddenStory: 0 },
     trials: null, reveal: null
   };
@@ -624,6 +676,7 @@ function dialogSweep(eps) {
     D.open(p.id);
     const took = performance.now() - t0;
     if (took > out.maxOpenMs) out.maxOpenMs = took;
+    out.openMs.push(took);
     const d = D.debug();
     if (!d.ready) continue;
     out.opened++;
@@ -880,8 +933,12 @@ async function visit(browser, origin, viewport, options) {
   const warnings = [];
   const ignored = [];
   const notes = [];
+  const perfOnly = !!(options && options.perfOnly);
   const context = await browser.newContext({
-    viewport: { width: viewport.width, height: viewport.height }
+    viewport: { width: viewport.width, height: viewport.height },
+    // A timing visit must not also be precaching the site: js/app.js registers
+    // sw.js on load, and its install fetches every file in the CORE list.
+    ...(perfOnly ? { serviceWorkers: "block" } : {})
   });
   const page = await context.newPage();
   page.on("console", (m) => {
@@ -918,10 +975,20 @@ async function visit(browser, origin, viewport, options) {
       oceanLabelsNow: document.querySelectorAll(".map-ocean-label.is-placed").length
     }));
 
-    // The frame-timing baseline (?noflags=labels,oceanLabels) wants the zoom
-    // run and nothing else — no grid work, so the two runs stay comparable.
-    if (options && options.perfOnly) {
-      return { stats, errors, warnings, ignored, perf: await page.evaluate(ZOOM_RUN) };
+    // The two frame-timing visits (labels on, and ?noflags=labels,oceanLabels)
+    // want the zoom run and nothing else — no label sweeps, no hover cards, no
+    // grid work — so the pair differs in the flags alone. Several samples; the
+    // cheapest counts.
+    if (perfOnly) {
+      const meter = await cpuMeter(context, page);
+      const samples = [];
+      for (let i = 0; i < ZOOM_SAMPLES; i++) samples.push(await meter.measure(ZOOM_RUN));
+      await meter.detach();
+      const best = cheapest(samples);
+      return {
+        stats, errors, warnings, ignored, perf: best.result, cpu: best.cpu,
+        tasks: samples.map((s) => s.cpu.task)
+      };
     }
 
     /* ---- Phase 1: labels on the map ---------------------------------- *
@@ -1294,40 +1361,53 @@ function reportViewport(label, res, viewport, fail) {
     );
     if (!nl.labels) fail(`${label} no map label carried a native-name line at 2.5x`);
 
-    // Frame timing, against the baseline run with the labels off.
-    const p = map.perf, b = base && base.perf;
-    if (!b) {
-      fail(`${label} has no labels-off baseline for the frame timing`);
+    // Frame timing: the zoom in two fresh visits, labels on and labels off.
+    // `map.perf` is the same zoom inside the long visit above, after the label
+    // sweeps and hover cards; it supplies the placement counts.
+    const p = map.perf, on = res.perfOn, b = base;
+    if (!b || !on) {
+      fail(`${label} is missing a frame-timing visit (labels ${on ? "off" : "on"})`);
     } else {
-      const overhead = p.avg - b.avg;
+      const overhead = on.cpu.task - b.cpu.task;
+      const all = (v) => v.tasks.map((t) => t.toFixed(2)).join("/");
       console.log(
-        `  zoom 1x→2.5x over ${p.frames} frames: avg ${p.avg.toFixed(2)}ms/frame ` +
-        `(median ${p.median.toFixed(2)}, p95 ${p.p95.toFixed(2)}, max ${p.max.toFixed(2)}); ` +
-        `labels off: ${b.avg.toFixed(2)}ms → labels cost ${overhead.toFixed(2)}ms/frame; ` +
+        `  zoom 1x→2.5x over ${on.perf.frames} frames, main thread (${on.cpu.domain}): ` +
+        `${fmtCpu(on.cpu)} [task samples ${all(on)}]; ` +
+        `labels off: ${fmtCpu(b.cpu)} [${all(b)}] → labels cost ${overhead.toFixed(2)}ms/frame; ` +
         `${p.placements} placement(s) at ${p.placeAvgMs.toFixed(2)}ms each`
       );
       console.log(
-        "    note: headless Chromium's rAF is vsync-locked (~16.7ms floor), so the " +
-        "budget below is the label overhead, not the raw interval"
+        `    frame intervals, not judged (they time the display pipeline): labels on avg ` +
+        `${on.perf.avg.toFixed(2)}ms (median ${on.perf.median.toFixed(2)}, p95 ` +
+        `${on.perf.p95.toFixed(2)}, max ${on.perf.max.toFixed(2)}), labels off avg ` +
+        `${b.perf.avg.toFixed(2)}ms, mid-suite avg ${p.avg.toFixed(2)}ms`
       );
-      if (p.avg > MAX_FRAME_MS) {
-        fail(`average frame ${p.avg.toFixed(2)}ms exceeds ${MAX_FRAME_MS}ms`);
-      }
-      if (overhead > MAX_FRAME_OVERHEAD_MS) {
-        fail(
-          `labels add ${overhead.toFixed(2)}ms per frame ` +
-          `(budget ${MAX_FRAME_OVERHEAD_MS}ms)`
+      for (const key of ["script", "task"]) {
+        timingCheck(
+          on.cpu[key] <= ZOOM_FRAME_CPU_BUDGET[key],
+          `a zoom frame costs the main thread ${on.cpu[key].toFixed(2)}ms of ${key} ` +
+          `(budget ${ZOOM_FRAME_CPU_BUDGET[key]}ms)`, fail
         );
       }
-      if (p.placeAvgMs > MAX_PLACEMENT_MS) {
-        fail(
-          `a placement pass averages ${p.placeAvgMs.toFixed(2)}ms ` +
-          `(budget ${MAX_PLACEMENT_MS}ms)`
-        );
-      }
+      timingCheck(
+        overhead <= MAX_LABEL_CPU_MS,
+        `labels add ${overhead.toFixed(2)}ms of main-thread time per zoom frame ` +
+        `(budget ${MAX_LABEL_CPU_MS}ms)`, fail
+      );
+      timingCheck(
+        p.placeAvgMs <= MAX_PLACEMENT_MS,
+        `a placement pass averages ${p.placeAvgMs.toFixed(2)}ms ` +
+        `(budget ${MAX_PLACEMENT_MS}ms)`, fail
+      );
+      // Counts, enforced in every timing mode.
       if (!p.placements) fail("zooming from 1x to 2.5x triggered no label placement");
-      for (const e of base.errors) console.error(`  error (labels off): ${e}`);
-      if (base.errors.length) fail(`${label} labels-off baseline logged page error(s)`);
+      if (!on.perf.placements) fail("the labels-on timing visit placed no labels");
+      if (b.perf.placements) fail("the labels-off timing visit still placed labels");
+      for (const v of [on, base]) {
+        const which = v === on ? "labels on" : "labels off";
+        for (const e of v.errors) console.error(`  error (timing visit, ${which}): ${e}`);
+        if (v.errors.length) fail(`${label} ${which} timing visit logged page error(s)`);
+      }
     }
   }
 
@@ -1534,7 +1614,7 @@ function reportDialog(label, res, viewport, fail, expectedPlaces) {
     `${minLines}-${maxLines} line(s)/story, ${sweep.dropCaps} drop cap(s), ` +
     `${sweep.pullQuotes} pull quote(s) (${sweep.fullBleed} full-bleed), ` +
     `${sweep.hyphenated} soft-hyphen break(s), ` +
-    `open() max ${fmt(sweep.maxOpenMs)}ms`
+    `open() p90 ${fmt(p90(sweep.openMs))}ms, max ${fmt(sweep.maxOpenMs)}ms`
   );
 
   if (sweep.opened !== expectedPlaces) {
@@ -1547,9 +1627,11 @@ function reportDialog(label, res, viewport, fail, expectedPlaces) {
   if (sweep.pullQuotes !== sweep.opened) {
     fail(`${label} rendered a pull quote for only ${sweep.pullQuotes} of ${sweep.opened}`);
   }
-  if (sweep.maxOpenMs > MAX_OPEN_MS) {
-    fail(`${label} one open() took ${fmt(sweep.maxOpenMs)}ms (budget ${MAX_OPEN_MS}ms)`);
-  }
+  timingCheck(
+    p90(sweep.openMs) <= MAX_OPEN_MS,
+    `${label} a tenth of the open() calls took ${fmt(p90(sweep.openMs))}ms or more ` +
+    `(budget ${MAX_OPEN_MS}ms; slowest ${fmt(sweep.maxOpenMs)}ms)`, fail
+  );
 
   // ---- Done-when 1: nothing overflows ---------------------------------
   console.log(
@@ -1701,12 +1783,15 @@ async function main() {
   let server;
   let failed = false;
   const fail = (msg) => { console.error(`  error: ${msg}`); failed = true; };
+  console.log(describeTimingMode());
   try {
     server = await startServer();
     for (const viewport of VIEWPORTS) {
       const res = await visit(browser, server.origin, viewport);
-      // Baseline for the frame timing: the same zoom with the labels off.
+      // The frame timing: the same zoom in two fresh visits, with the labels
+      // on and with them off.
       if (res.map) {
+        res.perfOn = await visit(browser, server.origin, viewport, { perfOnly: true });
         res.base = await visit(browser, server.origin, viewport, {
           query: "?noflags=labels,oceanLabels", perfOnly: true
         });
@@ -1740,7 +1825,12 @@ async function main() {
     console.error("\nsmoke FAILED");
     process.exit(1);
   }
-  console.log("\nsmoke OK");
+  const missed = timingMissCount();
+  console.log(
+    "\nsmoke OK" +
+    (TIMING_MODE === "report" && missed ? ` (${missed} timing budget(s) missed and reported)` : "") +
+    (TIMING_MODE === "off" ? " (timing budgets not judged)" : "")
+  );
 }
 
 main().catch((err) => {

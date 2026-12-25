@@ -4,13 +4,19 @@
    Phase 1–4 checks in scripts/smoke.mjs (they share a browser and a dev server,
    nothing else):
 
-     1. Idle mode holds the frame rate. 120 frames are timed with the CPU
-        throttled 4× through CDP `Emulation.setCPUThrottlingRate`, with the sea
-        telling stories; the baseline is the same 120 frames, unthrottled, with
-        idle mode off. The average may not exceed twice the baseline. While
-        those frames run, ATLAS_MAP_DEBUG.mainThreadLayoutCalls() must stay at
-        zero — the layout is happening in js/text-worker.js, and this is what
-        says so.
+     1. Idle mode stays cheap. With the sea telling stories, 120 frames are
+        measured in main-thread CPU time (cpuMeter in ../browser-harness.mjs),
+        unthrottled, twice, in a page visit of their own, and the cheaper
+        sample is held to FRAME_CPU_BUDGET.
+        This is a timing budget, so ATLAS_TIMING decides what a miss means. It
+        used to be "the average frame interval at a 4× CPU throttle may not
+        exceed twice the unthrottled interval": a ratio of two vsync-quantised
+        numbers set by the compositor, which a faster still map made harder to
+        pass. The throttled frames are still run, and their intervals printed,
+        because the count rides on them: while they run,
+        ATLAS_MAP_DEBUG.mainThreadLayoutCalls() must stay at zero — the layout
+        is happening in js/text-worker.js, and this is what says so. That
+        count is enforced in every mode.
 
      2. No glyph is ever drawn on a land cell. ATLAS_MAP_DEBUG.checkSeaText()
         walks every cell every sea glyph occupies against the land mask, the
@@ -29,13 +35,15 @@
         must never start at all — `prefers-reduced-motion: reduce`, and a phone.
 
    Nothing here ships with the site. */
+import { cpuMeter, cheapest, fmtCpu, checkFrameCpu } from "../browser-harness.mjs";
 
 /* ---- Thresholds --------------------------------------------------------- */
 
 // done-when 1.
 export const FRAME_SAMPLES = 120;
 export const CPU_THROTTLE = 4;
-export const FRAME_BUDGET_RATIO = 2;   // vs. the unthrottled, idle-off baseline
+// How many unthrottled samples the CPU budget is read from (cheapest counts).
+export const CPU_SAMPLES = 2;
 // done-when 3.
 export const CLICK_PICKS = 20;
 
@@ -86,7 +94,9 @@ async function openMap(browser, origin, viewport, options) {
   const errors = [];
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
-    reducedMotion: opts.reducedMotion || "no-preference"
+    reducedMotion: opts.reducedMotion || "no-preference",
+    // A timing visit must not also be precaching the site through sw.js.
+    ...(opts.timing ? { serviceWorkers: "block" } : {})
   });
   const page = await context.newPage();
   page.on("console", (m) => {
@@ -350,6 +360,35 @@ async function frameRun(page, context, { throttle, idle }) {
   }
 }
 
+/* ---- done-when 1, the budget: what an idle frame costs the main thread --- */
+
+// A visit of its own, like the zoom timing in scripts/smoke.mjs: nothing but
+// the measurement happens on this page, and the page the land and click sweeps
+// use is left exactly as it was before the budget changed.
+async function visitIdleCpu(browser, origin, options) {
+  const { context, page, errors } = await openMap(
+    browser, origin, { width: 1280, height: 800 }, { ...(options || {}), timing: true }
+  );
+  try {
+    const meter = await cpuMeter(context, page);
+    const sample = async () => {
+      const runs = [];
+      for (let i = 0; i < CPU_SAMPLES; i++) runs.push(await meter.measure(FRAME_RUN, FRAME_SAMPLES));
+      return cheapest(runs);
+    };
+    await page.evaluate(() => window.ATLAS_MAP_DEBUG.stopIdle());
+    await page.waitForTimeout(700);
+    const still = await sample();
+    await page.evaluate(() => window.ATLAS_MAP_DEBUG.startIdle());
+    await page.waitForTimeout(IDLE_WARMUP_MS);
+    const idle = await sample();
+    await meter.detach();
+    return { still: still.cpu, idle: idle.cpu, sentences: idle.result.sentences, errors };
+  } finally {
+    await context.close();
+  }
+}
+
 /* ---- The run ------------------------------------------------------------ */
 
 // One desktop visit, doing the three measurements that need the map on screen.
@@ -379,8 +418,10 @@ async function visitSea(browser, origin, options) {
     const clicks = await clickSweep(page, CLICK_PICKS);
     const chrome = await page.evaluate(() => window.ATLAS_MAP_DEBUG.seaObstacles());
     const agreement = await page.evaluate(() => window.ATLAS_MAP_DEBUG.fontAgreement());
+    const cpu = await visitIdleCpu(browser, origin, opts);
+    errors.push(...cpu.errors);
     return {
-      flags, worker, pool, idleState, baseline, throttled, land, clicks,
+      flags, worker, pool, idleState, baseline, throttled, cpu, land, clicks,
       chrome, agreement, errors
     };
   } finally {
@@ -445,12 +486,15 @@ function reportOne(label, res, fail, expectWorker) {
 
   /* ---- done-when 1: frame rate ------------------------------------- */
   const b = res.baseline, t = res.throttled;
-  const budget = b.avg * FRAME_BUDGET_RATIO;
+  const cpu = res.cpu;
   console.log(
-    `  frames: baseline (1x CPU, idle off) avg ${fmt(b.avg)}ms / p95 ${fmt(b.p95)}ms ` +
+    `  main thread (${cpu.idle.domain}, 1x CPU, cheaper of ${CPU_SAMPLES}, a visit of its own): ` +
+    `idle sea ${fmtCpu(cpu.idle)}; still sea ${fmtCpu(cpu.still)}`
+  );
+  console.log(
+    `  frame intervals, not judged: baseline (1x CPU, idle off) avg ${fmt(b.avg)}ms / p95 ${fmt(b.p95)}ms ` +
     `over ${b.frames}; idle at ${CPU_THROTTLE}x CPU avg ${fmt(t.avg)}ms / ` +
-    `p95 ${fmt(t.p95)}ms / max ${fmt(t.max)}ms over ${t.frames} ` +
-    `(budget ${fmt(budget)}ms = ${FRAME_BUDGET_RATIO}x baseline)`
+    `p95 ${fmt(t.p95)}ms / max ${fmt(t.max)}ms over ${t.frames}`
   );
   console.log(
     `  main-thread pretext calls during those frames: ${t.mainThreadLayoutCalls} ` +
@@ -459,10 +503,8 @@ function reportOne(label, res, fail, expectWorker) {
   if (t.frames !== FRAME_SAMPLES || b.frames !== FRAME_SAMPLES) {
     fail(`${label} timed ${t.frames}/${b.frames} frames, expected ${FRAME_SAMPLES}`);
   }
-  if (t.avg > budget) {
-    fail(`${label} idle frames average ${fmt(t.avg)}ms at ${CPU_THROTTLE}x CPU ` +
-         `(budget ${fmt(budget)}ms)`);
-  }
+  checkFrameCpu(`${label} idle frame`, cpu.idle, fail);
+  if (!cpu.sentences) fail(`${label} nothing was drifting during the CPU samples`);
   if (!t.sentences) fail(`${label} nothing was drifting during the timed frames`);
   if (expectWorker) {
     if (t.mainThreadLayoutCalls !== 0) {
