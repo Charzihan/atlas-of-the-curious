@@ -3766,9 +3766,11 @@ import {
         clearTimeout(intent); intent = 0;
         hideCard();
         const target = "#/place/" + encodeURIComponent(p.id);
-        // A note that closes leaves its route (js/dialog.js), so the hash is
-        // never already this one while the dot can be clicked.
+        // A note that closes leaves its route (js/dialog.js). One the browser
+        // closed itself keeps its hash until the dialog's close event arrives,
+        // so a click in between re-runs the route instead of doing nothing.
         if (location.hash !== target) location.hash = target;
+        else window.dispatchEvent(new HashChangeEvent("hashchange"));
       });
     }
     clusterEls = [];
@@ -4531,11 +4533,13 @@ import {
     /* A panel that comes or goes over the map — the gesture hint and the
        notices it carries (js/gesture-hint.js), the filter chip (js/views.js) —
        covers or uncovers names without the map moving, and neither module
-       says so. Their `hidden` attribute does. */
+       says so. Their `hidden` attribute and their text do. The panels are
+       looked up by name, not by where they sit: below 1100px js/views.js
+       keeps some of them in the toolbars and moves them back on a resize. */
     if (typeof MutationObserver === "function") {
       const panels = new MutationObserver(queueVeil);
-      for (const el of viewport.children) {
-        if (el !== stage) panels.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+      for (const el of document.querySelectorAll("#text-atlas .view-tools, #atlas-filter, #gesture-hint, #text-atlas .map-controls")) {
+        panels.observe(el, { attributes: true, attributeFilter: ["hidden"], childList: true, characterData: true, subtree: true });
       }
     }
     // The page's "Pause motion" (js/views.js) holds the sea and clouds still.

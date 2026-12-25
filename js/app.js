@@ -137,7 +137,11 @@
     try { if ("scrollRestoration" in history) history.scrollRestoration = mode; } catch (e) { /* sandboxed */ }
   }
   ["pointerdown", "keydown"].forEach(function (type) {
-    document.addEventListener(type, function () { setScrollRestoration("manual"); }, true);
+    document.addEventListener(type, function () {
+      // Not on a note's own entry: Back onto it should restore the list behind.
+      if (NOTE_HASH.test(location.hash || "")) return;
+      setScrollRestoration("manual");
+    }, true);
   });
   window.addEventListener("pagehide", function () { setScrollRestoration("auto"); });
   // js/reader.js leaves its own route when the book is closed from inside.
@@ -1763,6 +1767,9 @@
 
   window.addEventListener("hashchange", function (event) {
     stampEntry(event);
+    // A new entry inherits the mode of the one it came from; a note's entry
+    // goes back to the browser's own, so Back returns to the place in the list.
+    if (NOTE_HASH.test(location.hash || "")) setScrollRestoration("auto");
     route();
   });
   // Back and Forward. Two entries can differ in their query string as well as
@@ -1939,6 +1946,11 @@
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
     var regSw = function () {
       navigator.serviceWorker.register("sw.js").catch(function () { /* offline cache is best-effort */ });
+      // Ask the active worker to fetch the rest of the site in the background;
+      // the message is the event that keeps it alive meanwhile (see sw.js).
+      navigator.serviceWorker.ready.then(function (r) {
+        if (r.active) r.active.postMessage("fill");
+      }).catch(function () {});
     };
     if (document.readyState === "complete") regSw();
     else window.addEventListener("load", regSw);

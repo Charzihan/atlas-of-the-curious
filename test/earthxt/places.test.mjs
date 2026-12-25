@@ -376,7 +376,7 @@ test('a crowded card lifts from fresh ring positions and survives the ring slidi
     assert.equal(layer.card.hidden, true);
     // A pointer resting on the ring: the lift moves the ring away and the
     // browser reports a leave, but the pointer has not moved.
-    ring.events.get('pointerenter')({ clientX: 150, clientY: 140 });
+    ring.events.get('pointerenter')({ pointerType: 'mouse', clientX: 150, clientY: 140 });
     assert.equal(lifts.length, 2);
     stage.events.get('pointermove')({ clientX: 150, clientY: 140 });
     ring.events.get('pointerleave')();

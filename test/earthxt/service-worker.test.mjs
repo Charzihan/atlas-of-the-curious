@@ -239,20 +239,11 @@ test('activation deletes this site\'s older caches and leaves every other projec
   assert.deepEqual([...sw.stores.keys()].sort(), ['another-project-assets', CACHE, 'portfolio-v3'].sort());
 });
 
-test('a release that replaces an older one reloads the open pages once; a first install reloads nothing', async () => {
-  // Those pages were built by the old worker: new HTML from the network,
-  // old stylesheets and scripts from its cache.
+test('the worker never navigates an open page, on an update or on a first install', async () => {
+  // A worker only knows the address a tab was loaded with, not the note or
+  // book page open in it now; js/update-notice.js offers the reload instead.
   const open = [`${SUB}#/place/petra`, `${SUB}places/petra/`];
-  const update = worker({ scope: SUB, names: ['atlas-of-the-curious-v18', 'portfolio-v3'], open });
-  await update.install();
-  await update.activate();
-  await update.idle();
-  assert.deepEqual(update.navigated, open, 'each to its own address');
-  await update.navigate(SUB);
-  await update.idle();
-  assert.equal(update.navigated.length, open.length);
-
-  for (const names of [[], ['portfolio-v3']]) {
+  for (const names of [['atlas-of-the-curious-v18', 'portfolio-v3'], [], ['portfolio-v3']]) {
     const first = worker({ scope: SUB, names, open });
     await first.install();
     await first.activate();

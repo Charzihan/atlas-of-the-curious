@@ -80,7 +80,7 @@ export class PlaceLayer {
       button.style.setProperty('--accent', `var(--category-${place.category}, var(--gold))`);
       button.hidden = true;
       const inspect = pointer => { if (this.restoring) return; onInspect(); this.show(place.id, { pointer }); };
-      button.addEventListener('pointerenter', event => inspect({ x: event.clientX, y: event.clientY }));
+      button.addEventListener('pointerenter', event => inspect(event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY } : undefined));
       button.addEventListener('focus', () => inspect());
       button.addEventListener('pointerleave', () => this.scheduleHide());
       button.addEventListener('blur', () => this.scheduleHide());
@@ -117,6 +117,12 @@ export class PlaceLayer {
     stage.addEventListener('pointermove', event => {
       const rest = this.heldForLift;
       if (!rest || (event.clientX === rest.x && event.clientY === rest.y)) return;
+      this.heldForLift = null;
+      this.scheduleHide();
+    });
+    // A pointer that leaves the stage without moving inside it releases the hold too.
+    stage.addEventListener('pointerleave', () => {
+      if (!this.heldForLift) return;
       this.heldForLift = null;
       this.scheduleHide();
     });
