@@ -1,5 +1,11 @@
 # Claude handoff — Phases 5, 7 and 8
 
+> **Historical record, September 2026.** This note describes the repository as
+> it stood on 2026-09-11. It predates the globe, the relief and rivers on the
+> flat map and the full-screen layout, and details such as the service-worker
+> cache version and "no build step downloads geography" are no longer true.
+> [`README.md`](../README.md) is current.
+
 Original handoff: 2026-09-10, branch `pretext-roadmap`, starting at `8103e5b`
 (Phase 6). Integration update: 2026-09-11, combining Phase 7 (`2beb714`) and
 Phase 8 (`5a33022`) for `integration-p7-p8`, with service-worker cache v3.
