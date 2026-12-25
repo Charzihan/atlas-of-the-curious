@@ -51,31 +51,44 @@ async function captureInk(page) {
     const canvas = document.getElementById('globe'), ctx = canvas.getContext('2d');
     const fillText = ctx.fillText, clearRect = ctx.clearRect;
     const expectedGlyphs = EARTHXT_DEBUG.snapshot().visibleGlyphs;
-    let marks = [], surface;
+    let marks = [], surface, cells = 0, rasterCalls = 0;
     ctx.fillText = function (text, x, y, ...rest) {
-      marks.push({ text, x, y, font: this.font });
+      marks.push({ text, x, y, font: this.font, align: this.textAlign, spacing: parseFloat(this.letterSpacing) || 0 });
       const result = fillText.call(this, text, x, y, ...rest);
+      // The raster arrives as row runs (one call, several cells) or one call
+      // per cell; either way it is complete once every visible cell is drawn.
       // Read the actual surface before country/place overlays are submitted.
       // This expensive readback happens only in explicit comparison captures.
-      if (marks.length === expectedGlyphs) surface = this.getImageData(0, 0, canvas.width, canvas.height);
+      if (!surface && (cells += [...text].length) === expectedGlyphs) {
+        rasterCalls = marks.length;
+        surface = this.getImageData(0, 0, canvas.width, canvas.height);
+      }
       return result;
     };
-    ctx.clearRect = function (...args) { marks = []; surface = null; return clearRect.apply(this, args); };
+    ctx.clearRect = function (...args) { marks = []; surface = null; cells = 0; rasterCalls = 0; return clearRect.apply(this, args); };
     try {
       document.getElementById('grid-toggle').dispatchEvent(new Event('change'));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const state = EARTHXT_DEBUG.snapshot({ includeGeometry: true });
-      const raster = marks.slice(0, state.visibleGlyphs);
-      if (!surface || raster.length !== expectedGlyphs) throw new Error('A complete, stable raster capture is required');
       const { grid, viewport } = state;
+      const ramp = new Map(state.serifPalette.ramp?.map(g => [g.glyph, g]));
+      if (!surface || state.visibleGlyphs !== expectedGlyphs || state.textCalls !== rasterCalls) throw new Error('A complete, stable raster capture is required');
+      // One entry per cell, at the cell's centre: a run's glyphs sit a cell
+      // pitch apart, and a left-aligned glyph starts half its advance before
+      // the centre (the advance is the pitch less the run's letter spacing).
+      const raster = [];
+      for (const mark of marks.slice(0, rasterCalls)) {
+        const glyphs = [...mark.text], measured = state.serifActive ? ramp.get(glyphs[0]) : null;
+        const lead = mark.align === 'center' ? 0 : measured ? measured.width / 2 : (grid.cellWidth - mark.spacing) / 2;
+        glyphs.forEach((text, k) => raster.push({ text, x: mark.x + lead + k * grid.cellWidth, y: mark.y, font: mark.font }));
+      }
       const radius = viewport.focal / Math.sqrt(state.distance ** 2 - 1);
       const dprX = canvas.width / viewport.width, dprY = canvas.height / viewport.height;
-      const ramp = new Map(state.serifPalette.ramp?.map(g => [g.glyph, g]));
       let centralLandCells = 0, luminance = 0, limbLandCells = 0, maxLimbCoverage = 0;
       const linear = Array.from({ length: 256 }, (_, i) => i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4);
       for (const mark of raster) {
         const glyph = state.serifActive ? ramp.get(mark.text) : null;
-        const x = mark.x + (glyph ? glyph.width / 2 : 0), y = mark.y;
+        const { x, y } = mark;
         const col = Math.round((x - grid.x) / grid.cellWidth - 0.5);
         const row = Math.round((y - grid.y) / grid.cellHeight - 0.5);
         if (!grid.countryIds[row * grid.cols + col]) continue;
@@ -109,11 +122,49 @@ async function captureInk(page) {
         coastCoverage: state.serifPalette.ramp?.at(-1).inkCoverage,
         rasterText: raster.map(mark => mark.text).join(''),
         rasterFonts: [...new Set(raster.map(mark => mark.font))],
-        overlays: marks.slice(state.visibleGlyphs), grid: state.grid, labelPlacements: state.labelPlacements,
+        overlays: marks.slice(rasterCalls).map(({ text, x, y, font }) => ({ text, x, y, font })), grid: state.grid, labelPlacements: state.labelPlacements,
         markers: state.markers, placeLabels: state.placeLabels,
         nodes: [...document.querySelectorAll('.country-label, .globe-marker')].map(node => ({ hidden: node.hidden, transform: node.style.transform })) };
     } finally { ctx.fillText = fillText; ctx.clearRect = clearRect; }
   });
+}
+
+// Row runs are an optimisation of the same picture: the whole canvas, names
+// and markers included, must come out pixel for pixel as the cell-by-cell
+// path paints it. A pair of frames that straddles an ocean ripple step (every
+// 900 ms unless motion is reduced) is taken again.
+async function assertRowRunsMatchCells(page, mode) {
+  const result = await page.evaluate(async () => {
+    const canvas = document.getElementById('globe'), ctx = canvas.getContext('2d');
+    const paint = async runs => {
+      const frame = EARTHXT_DEBUG.snapshot().frameNumber;
+      EARTHXT_DEBUG.rowRuns(runs);
+      let time;
+      do time = await new Promise(resolve => requestAnimationFrame(resolve)); while (EARTHXT_DEBUG.snapshot().frameNumber === frame);
+      const { rowRuns, textCalls, visibleGlyphs } = EARTHXT_DEBUG.snapshot();
+      return { rowRuns, textCalls, visibleGlyphs, phase: Math.floor(time / 900), pixels: ctx.getImageData(0, 0, canvas.width, canvas.height).data };
+    };
+    try {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const cells = await paint(false), runs = await paint(true);
+        if (cells.phase !== runs.phase) continue;
+        let differing = 0, inked = 0;
+        for (let i = 0; i < runs.pixels.length; i += 4) {
+          if (runs.pixels[i + 3]) inked++;
+          if (runs.pixels[i] !== cells.pixels[i] || runs.pixels[i + 1] !== cells.pixels[i + 1] || runs.pixels[i + 2] !== cells.pixels[i + 2] || runs.pixels[i + 3] !== cells.pixels[i + 3]) differing++;
+        }
+        return { differing, inked, runs: { ...runs, pixels: null }, cells: { ...cells, pixels: null } };
+      }
+      return null;
+    } finally { EARTHXT_DEBUG.rowRuns(true); }
+  });
+  assert.ok(result, `${mode}: two frames within one ocean ripple step`);
+  assert.equal(result.cells.rowRuns, false);
+  assert.equal(result.cells.textCalls, result.cells.visibleGlyphs, `${mode}: the fallback draws one glyph per call`);
+  assert.equal(result.runs.rowRuns, true, `${mode}: row runs are in use`);
+  assert.ok(result.runs.textCalls < result.runs.visibleGlyphs / 2, `${mode}: ${result.runs.textCalls} calls for ${result.runs.visibleGlyphs} glyphs`);
+  assert.ok(result.inked > 1000);
+  assert.equal(result.differing, 0, `${mode}: row runs and single cells paint identical pixels`);
 }
 
 async function assertSerifToggle(page, { requireLimb = false } = {}) {
@@ -121,12 +172,14 @@ async function assertSerifToggle(page, { requireLimb = false } = {}) {
     const state = EARTHXT_DEBUG.snapshot();
     return !state.autoRotate && state.distance === state.targetDistance;
   });
+  await assertRowRunsMatchCells(page, 'Mono');
   const mono = await captureInk(page);
   await page.locator('#serif-toggle').focus();
   await page.keyboard.press('Space');
   await page.waitForFunction(() => EARTHXT_DEBUG.snapshot().serifActive, null, { timeout: 15000 });
   assert.ok(await page.locator('#serif-toggle').isChecked());
   assert.equal(await page.locator('#serif-toggle').getAttribute('aria-busy'), 'false');
+  await assertRowRunsMatchCells(page, 'Serif');
   const serif = await captureInk(page);
   assert.notDeepEqual(serif.glyphs, mono.glyphs, 'toggling changes the submitted raster glyph set');
   assert.notDeepEqual(serif.rasterFonts, mono.rasterFonts);
@@ -443,7 +496,7 @@ try {
   assert.ok(await offlineCard.isVisible());
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(errors, []);
-  console.log('PASS: deployed subpath, all LODs, drag, wheel, zoom limits, silhouette name containment, rotation timing, Serif glyphs/placement/performance, labels toggle, source modes, keyboard, dialogs, reduced motion, mobile layout, touch rotation/pinch/cancel, load-error fallback, and standalone file without HTTP access.');
+  console.log('PASS: deployed subpath, all LODs, drag, wheel, zoom limits, silhouette name containment, rotation timing, row runs pixel-identical to single cells, Serif glyphs/placement/performance, labels toggle, source modes, keyboard, dialogs, reduced motion, mobile layout, touch rotation/pinch/cancel, load-error fallback, and standalone file without HTTP access.');
   console.log('Browser captures: test-results/earthxt/');
 } catch (error) {
   console.error(`Earthxt browser smoke failed: ${error.message}`);

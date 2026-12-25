@@ -153,8 +153,63 @@ function recorder(nativeSpacing, inkHeight) {
   renderer.places = new PlaceLayer(new Node(), new Node(), places, roles, new Map(places.map(place => [place.category, '#abcdef'])));
   renderer.places.resize(1000, 800);
   renderer.resize(1000, 800);
+  // One mark per cell is the reference raster; the row-run test below turns
+  // runs back on and checks them against it.
+  renderer.rowRuns = false;
   return { renderer, marks };
 }
+
+test('row runs paint the same glyphs on the same cells as the cell-by-cell path, mono and Serif', async () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: tag => tag === 'canvas' ? new InkCanvas() : new Node() };
+  try {
+    const { renderer, marks } = recorder(true, 8);
+    const { cache, finish } = scheduledEngine();
+    renderer.palettes = cache;
+    const camera = { latitude: 18, longitude: 15, distance: 2.05 }, level = LEVELS[2];
+    const entry = await finish(renderer.preparePalette(level));
+    assert.equal(entry.runs, true, 'the palette widths were checked against the canvas advance');
+    const ramp = new Map(entry.palette.ramp.map(glyph => [glyph.glyph, glyph]));
+    for (const serif of [false, true]) {
+      const options = { labels: true, grid: true, animateOcean: true, time: 1900, serif };
+      const cells = renderer.draw(camera, level, geography, options), reference = structuredClone(marks);
+      assert.equal(cells.rowRuns, false);
+      assert.equal(cells.textCalls, cells.visibleGlyphs);
+      renderer.rowRuns = true;
+      if (!serif) {
+        assert.equal(renderer.draw(camera, level, geography, options).rowRuns, false, 'no measured advance yet: mono stays cell by cell');
+        assert.deepEqual(marks, reference);
+        const before = measurements;
+        renderer.prepareRuns(level);
+        assert.ok(measurements > before);
+        renderer.prepareRuns(level);
+      }
+      const measured = measurements;
+      const result = renderer.draw(camera, level, geography, options);
+      assert.equal(measurements, measured, 'a frame measures nothing');
+      assert.equal(result.rowRuns, true);
+      assert.equal(result.visibleGlyphs, cells.visibleGlyphs);
+      assert.ok(result.textCalls < cells.textCalls / 2, `${result.textCalls} runs for ${cells.textCalls} cells`);
+      const { cellWidth } = renderer.grid, expanded = [];
+      for (const mark of marks.slice(0, result.textCalls)) {
+        const glyphs = [...mark.text], advance = serif ? ramp.get(glyphs[0]).width : 6;
+        if (glyphs.length > 1) assert.equal(mark.spacing, `${cellWidth - advance}px`, 'the canvas spaces a run to the cell pitch');
+        if (serif) assert.ok(glyphs.every(glyph => glyph === glyphs[0]), 'a Serif run repeats one measured glyph');
+        // The reference centres mono glyphs on the cell and starts Serif
+        // glyphs half their width before it; runs always start at the left.
+        glyphs.forEach((text, k) => expanded.push({ ...mark, text, x: mark.x + k * cellWidth + (serif ? 0 : advance / 2) }));
+      }
+      assert.equal(expanded.length, cells.visibleGlyphs);
+      for (let i = 0; i < expanded.length; i++) {
+        const run = expanded[i], cell = reference[i];
+        assert.ok(run.text === cell.text && run.y === cell.y && run.color === cell.color && run.font === cell.font && Math.abs(run.x - cell.x) < 1e-9,
+          `cell ${i}: ${JSON.stringify(run)} / ${JSON.stringify(cell)}`);
+      }
+      assert.deepEqual(marks.slice(result.textCalls), reference.slice(cells.textCalls), 'names, markers and place labels are untouched');
+      renderer.rowRuns = false;
+    }
+  } finally { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; }
+});
 
 for (const nativeSpacing of [false, true]) test(`only raster glyphs change; all names and markers hold their pixels (spacing API ${nativeSpacing})`, async () => {
   const previous = globalThis.document;

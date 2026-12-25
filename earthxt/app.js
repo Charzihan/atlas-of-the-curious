@@ -94,6 +94,7 @@ function prepareSerif() {
 }
 function updateLOD(next) {
   level = next;
+  renderer.prepareRuns(level);
   prepareSerif();
   for (const button of document.querySelectorAll('[data-level]')) {
     const active = Number(button.dataset.level) === next.index;
@@ -435,6 +436,7 @@ async function main({ embedded = false } = {}) {
   const resize = (width, height) => {
     if (width <= 0 || height <= 0) return;
     renderer.resize(width, height, devicePixelRatio);
+    renderer.prepareRuns(level);
     prepareSerif();
     placeLayer.resize(width, height);
     dirty = true;
@@ -459,8 +461,10 @@ async function main({ embedded = false } = {}) {
   zoomTo(state.distance);
   updateLOD(level);
   metricTime = performance.now();
-  // Read-only instrumentation for manual profiling and end-to-end verification.
-  window.EARTHXT_DEBUG = Object.freeze({ snapshot: ({ includeGeometry = false } = {}) => ({ ...state, lod: level.index, lodId: level.id,
+  // Read-only instrumentation for manual profiling and end-to-end verification;
+  // rowRuns(false) repaints cell by cell so a check can compare the two paths.
+  window.EARTHXT_DEBUG = Object.freeze({ rowRuns: enabled => { renderer.rowRuns = Boolean(enabled) && renderer.nativeSpacing; dirty = true; },
+    snapshot: ({ includeGeometry = false } = {}) => ({ ...state, lod: level.index, lodId: level.id,
     serifPalette: renderer.paletteSnapshot(level),
     ...renderer.metrics, ...placeLayer.snapshot(), fps, averageProjection, averageRender, averageLabels, frameNumber, loadedBytes: geography?.loadedBytes ?? 0,
     ...(includeGeometry ? renderer.labelSnapshot() : {}),

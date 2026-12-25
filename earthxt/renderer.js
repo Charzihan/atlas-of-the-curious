@@ -145,6 +145,10 @@ export class TextRenderer {
     this.labelPlacements = [];
     this.exclusions = [];
     this.nativeSpacing = 'letterSpacing' in this.context;
+    // Row runs (see draw): on by default wherever the canvas can space
+    // letters; the browser smoke turns it off to compare the two paths.
+    this.rowRuns = this.nativeSpacing;
+    this.monoAdvances = new Map();
   }
   // Called at load/font changes, never by draw(): all names are ready before
   // they reach the frame loop. Keep handles by font, spacing, and uppercase text.
@@ -219,13 +223,50 @@ export class TextRenderer {
   rasterGeometry(level) {
     const { width, height } = this.viewport;
     const scale = Math.max(1, Math.sqrt((width / level.cellWidth) * (height / level.cellHeight) / MAX_CELLS));
-    return { scale, cellWidth: level.cellWidth * scale, cellHeight: level.cellHeight * scale };
+    // The pitch is rounded up to an eighth of a device pixel: a no-op at the
+    // native pitches on common pixel ratios, and on large windows (scale > 1)
+    // it keeps a row run's glyphs on exactly the positions the cell-by-cell
+    // path gives them. Rounding up never raises the cell count past MAX_CELLS.
+    const step = 8 * this.dpr, snap = value => Math.ceil(value * step - 1e-9) / step;
+    return { scale, cellWidth: snap(level.cellWidth * scale), cellHeight: snap(level.cellHeight * scale) };
   }
+  // Row runs need every mono glyph a level can paint to share one advance,
+  // alone and side by side (no kerning, no fallback face of another width).
+  // Measured here, on resize and LOD changes, and cached by font; draw() only
+  // looks the answer up and paints cell by cell while there is none.
+  prepareRuns(level) {
+    if (!this.nativeSpacing) return;
+    const font = this.monoFont(level);
+    if (this.monoAdvances.has(font)) return;
+    const ctx = this.context;
+    ctx.font = font;
+    ctx.letterSpacing = '0px';
+    const glyphs = [...new Set([level.ocean, '~', '·', '+', MOUNTAIN_GLYPH, ...CONTINENT_GLYPHS, ...RIVER_GLYPHS])];
+    const advance = ctx.measureText(glyphs[0]).width, near = (value, count) => Math.abs(value - advance * count) < 0.005 * count;
+    const uniform = advance > 0 && glyphs.every(glyph => near(ctx.measureText(glyph).width, 1) && near(ctx.measureText(glyph + glyph).width, 2))
+      && near(ctx.measureText(glyphs.join('')).width, glyphs.length);
+    this.monoAdvances.set(font, uniform ? advance : 0);
+  }
+  monoFont(level) { return `${level.fontSize * this.rasterGeometry(level).scale}px ${this.fonts.mono}`; }
   // Input, resize and LOD changes request preparation; draw only looks up a
   // completed entry. The async builder never measures in the calling task.
   preparePalette(level) {
     const { cellWidth, cellHeight } = this.rasterGeometry(level);
-    return this.palettes.prepare(this.fonts.serif, cellWidth, cellHeight, this.dpr);
+    return this.palettes.prepare(this.fonts.serif, cellWidth, cellHeight, this.dpr).then(entry => {
+      // A Serif run repeats one ramp glyph, so the canvas must advance it by
+      // exactly the width the palette measured. Checked once per palette.
+      if (entry.status === 'ready' && entry.runs === undefined) {
+        const ctx = this.context;
+        entry.runs = false;
+        if (this.nativeSpacing) {
+          ctx.font = entry.palette.font;
+          ctx.letterSpacing = '0px';
+          entry.runs = [...entry.land, ...entry.ocean].every(glyph => Math.abs(ctx.measureText(glyph.glyph).width - glyph.width) < 0.005
+            && Math.abs(ctx.measureText(glyph.glyph + glyph.glyph).width - glyph.width * 2) < 0.01);
+        }
+      }
+      return entry;
+    });
   }
   paletteFor(level) {
     const { cellWidth, cellHeight } = this.rasterGeometry(level);
@@ -315,12 +356,28 @@ export class TextRenderer {
     const projected = performance.now();
     const ctx = this.context;
     ctx.clearRect(0, 0, width, height);
-    ctx.font = ink ? ink.palette.font : `${level.fontSize * scale}px ${this.fonts.mono}`;
-    ctx.textAlign = ink ? 'left' : 'center';
+    const font = ink ? ink.palette.font : this.monoFont(level);
+    // Adjacent cells of one colour in a row are one fillText: the canvas spaces
+    // the letters out to the cell pitch, which is a sixth of the calls of one
+    // per cell and the same pixels. Mono runs need the measured common advance
+    // (prepareRuns), Serif runs the palette's verified widths; without either
+    // every cell is drawn on its own, exactly as a run of one would be.
+    const advance = ink ? 0 : this.monoAdvances.get(font) || 0;
+    const runs = this.rowRuns && (ink ? ink.runs === true : advance > 0);
+    ctx.font = font;
+    ctx.textAlign = ink || runs ? 'left' : 'center';
     ctx.textBaseline = 'middle';
     if (this.nativeSpacing) ctx.letterSpacing = '0px';
     const oceanPhase = options.animateOcean ? Math.floor((options.time ?? 0) / 900) : 0;
     const glyphs = [level.ocean, '', '', '·', '+', MOUNTAIN_GLYPH];
+    let spacing = 0, textCalls = 0;
+    // One run: `text` starts at cell `first`; each glyph advances by `glyphWidth`.
+    const submit = (text, first, glyphWidth) => {
+      const row = Math.floor(first / cols), col = first - row * cols;
+      if (cellWidth - glyphWidth !== spacing) { spacing = cellWidth - glyphWidth; ctx.letterSpacing = `${spacing}px`; }
+      ctx.fillText(text, xOffset + col * cellWidth - glyphWidth / 2, yOffset + row * cellHeight);
+      textCalls++;
+    };
     // Batch by palette to avoid thousands of canvas state changes: a counting
     // sort groups the cells by colour in two passes, keeping row-major order.
     const total = rows * cols, starts = new Uint32Array(this.palette.length + 2);
@@ -329,33 +386,45 @@ export class TextRenderer {
     const fill = starts.slice();
     for (let index = 0; index < total; index++) this.order[fill[this.cells[index]]++] = index;
     for (let color = 0; color < this.palette.length; color++) {
+      if (starts[color + 1] === starts[color + 2]) continue;
       ctx.fillStyle = this.palette[color];
+      let run = '', first = 0, next = -1, measured = null;
       for (let at = starts[color + 1]; at < starts[color + 2]; at++) {
-        {
-          const index = this.order[at], row = Math.floor(index / cols), col = index - row * cols;
-          const variant = this.variants[index];
-          // Mono rivers are line glyphs along their course; Serif rivers keep
-          // to the measured palette, in its densest ink, in river blue.
-          if (variant === 6 && !ink) {
-            ctx.fillText(RIVER_GLYPHS[this.tones[index]], xOffset + col * cellWidth, yOffset + row * cellHeight);
-            continue;
-          }
-          if (ink) {
-            const ripple = (row * 13 + col * 7 + oceanPhase) % 17 === 0;
-            const glyph = this.countryIds[index] ? ink.land[variant === 6 ? 4 : this.tones[index]]
-              : ink.ocean[ripple && ink.ocean.length > 1 ? 1 + oceanPhase % (ink.ocean.length - 1) : 0];
-            // Match the palette probe: middle baseline, centred by measured
-            // advance. Cell geometry and every overlay remain unchanged.
-            ctx.fillText(glyph.glyph, xOffset + col * cellWidth - glyph.width / 2, yOffset + row * cellHeight);
-            continue;
-          }
+        const index = this.order[at], row = Math.floor(index / cols), col = index - row * cols;
+        const variant = this.variants[index];
+        let glyph, serif = null;
+        if (ink) {
+          // Serif rivers keep to the measured palette, in its densest ink, in
+          // river blue. Glyphs are centred by measured advance, as the palette
+          // probe drew them; cell geometry and every overlay stay unchanged.
+          const ripple = (row * 13 + col * 7 + oceanPhase) % 17 === 0;
+          serif = this.countryIds[index] ? ink.land[variant === 6 ? 4 : this.tones[index]]
+            : ink.ocean[ripple && ink.ocean.length > 1 ? 1 + oceanPhase % (ink.ocean.length - 1) : 0];
+          glyph = serif.glyph;
+        } else if (variant === 6) {
+          // Mono rivers are line glyphs along their course.
+          glyph = RIVER_GLYPHS[this.tones[index]];
+        } else {
           // Land and coast take their continent's atlas texture glyph.
-          let glyph = variant === 1 || variant === 2 ? CONTINENT_GLYPHS[this.continents[index]] : glyphs[variant];
+          glyph = variant === 1 || variant === 2 ? CONTINENT_GLYPHS[this.continents[index]] : glyphs[variant];
           if (variant === 0 && (row * 13 + col * 7 + oceanPhase) % 17 === 0) glyph = '~';
-          ctx.fillText(glyph, xOffset + col * cellWidth, yOffset + row * cellHeight);
         }
+        if (!runs) {
+          ctx.fillText(glyph, xOffset + col * cellWidth - (serif ? serif.width / 2 : 0), yOffset + row * cellHeight);
+          textCalls++;
+          continue;
+        }
+        // A run ends at a gap, at the end of its row, or (Serif) where the
+        // glyph, and with it the advance, changes.
+        if (run && (index !== next || col === 0 || serif !== measured)) { submit(run, first, measured ? measured.width : advance); run = ''; }
+        if (!run) { first = index; measured = serif; }
+        run += glyph;
+        next = index + 1;
       }
+      if (run) submit(run, first, measured ? measured.width : advance);
     }
+    // Names, markers and place labels set their own spacing from here on.
+    if (this.nativeSpacing) ctx.letterSpacing = '0px';
     const labelStart = performance.now();
     const visibleLabels = this.drawLabels(camera, level, geography, options.labels);
     // DOM country pills can occupy water; reserve their rectangles too.
@@ -375,7 +444,7 @@ export class TextRenderer {
     this.metrics = { visibleGlyphs: visible, totalGlyphs: cols * rows, projectionMs: projected - start,
       renderMs: performance.now() - projected, labelMs, visibleLabels, silhouetteLabels,
       fallbackLabels: visibleLabels - silhouetteLabels, placeLabelMs: 0, ...placeMetrics, placeRenderMs, cellWidth, cellHeight,
-      serifActive: Boolean(ink) };
+      serifActive: Boolean(ink), textCalls, rowRuns: Boolean(runs) };
     return this.metrics;
   }
   drawLabels(camera, level, geography, enabled) {
