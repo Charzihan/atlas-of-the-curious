@@ -50,7 +50,9 @@ test('service worker precaches every globe dependency', async () => {
 // `names` are caches the origin already holds (this site's and other projects').
 const ROOT = 'https://atlas.example', SUB = 'https://atlas.example/atlas-of-the-curious/';
 const answer = (url, status = 200, extra = {}) => ({ url, status, ok: status >= 200 && status < 300, type: 'basic', redirected: false, clone() { return this; }, ...extra });
-function worker({ scope, fetch = async request => answer(request.url), names = [], saveData = false, selfMessage = true }) {
+function worker({ scope, fetch = async request => answer(request.url), names = [], saveData = false, selfMessage = true, open = [] }) {
+  // The pages of this site that are open, as the worker sees them.
+  const navigated = [], windows = open.map(url => ({ url, navigate: async to => { navigated.push(to); } }));
   const handlers = new Map(), stores = new Map(names.map(name => [name, new Map()])), requests = [];
   const tracked = async request => { requests.push(request); return fetch(request); };
   const keyOf = key => typeof key === 'string' ? key : key.url;
@@ -68,7 +70,7 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
   class Response { static redirect(url) { return { redirect: url }; } static error() { return { error: true }; } }
   runInNewContext(source, {
     URL, Request, Response,
-    self: { location: { origin: ROOT }, clients: { claim: async () => {} }, navigator: { connection: { saveData } },
+    self: { location: { origin: ROOT }, clients: { claim: async () => {}, matchAll: async options => (options.type === 'window' ? windows : []) }, navigator: { connection: { saveData } },
       // A worker may post to itself; `selfMessage: false` is a browser that does not deliver that.
       registration: scope && { scope, active: selfMessage ? { postMessage: data => { queueMicrotask(() => message(data)); } } : undefined },
       addEventListener: (name, callback) => handlers.set(name, callback), skipWaiting() {} },
@@ -95,7 +97,7 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
     await settle();
     return result;
   };
-  return { stores, requests, idle, message, held: () => pending.length, install: () => lifecycle('install'), activate: () => lifecycle('activate'), request, navigate: url => request(url, 'navigate'),
+  return { stores, requests, navigated, idle, message, held: () => pending.length, install: () => lifecycle('install'), activate: () => lifecycle('activate'), request, navigate: url => request(url, 'navigate'),
     own: () => stores.get(CACHE) };
 }
 const offline = async () => { throw new Error('offline'); };
@@ -231,6 +233,28 @@ test('activation deletes this site\'s older caches and leaves every other projec
   await sw.install();
   await sw.activate();
   assert.deepEqual([...sw.stores.keys()].sort(), ['another-project-assets', CACHE, 'portfolio-v3'].sort());
+});
+
+test('a release that replaces an older one reloads the open pages once; a first install reloads nothing', async () => {
+  // Those pages were built by the old worker: new HTML from the network,
+  // old stylesheets and scripts from its cache.
+  const open = [`${SUB}#/place/petra`, `${SUB}places/petra/`];
+  const update = worker({ scope: SUB, names: ['atlas-of-the-curious-v18', 'portfolio-v3'], open });
+  await update.install();
+  await update.activate();
+  await update.idle();
+  assert.deepEqual(update.navigated, open, 'each to its own address');
+  await update.navigate(SUB);
+  await update.idle();
+  assert.equal(update.navigated.length, open.length);
+
+  for (const names of [[], ['portfolio-v3']]) {
+    const first = worker({ scope: SUB, names, open });
+    await first.install();
+    await first.activate();
+    await first.idle();
+    assert.deepEqual(first.navigated, []);
+  }
 });
 
 test('an error response is passed on but never stored or replayed', async () => {
