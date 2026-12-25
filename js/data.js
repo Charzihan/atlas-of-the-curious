@@ -95,7 +95,7 @@
       symbol: "≈",
       tagline: "Nearly 2,000 limestone islands where the sea learned to float stone.",
       story: "Legend says a mother dragon descended to fight a sea monster and spat out strings of jewels that became these islands. Geology agrees with the outline: karst towers of ancient limestone, eroded into spires, arches, and caves, drowned when sea levels rose. You can kayak through hanging caves that are hundreds of metres deep and climb to the top of a tower for a view over an ocean of stone.",
-      fact: "Ha Long Bay has been a UNESCO World Heritage Site since 1994. Around 1,600 people still live in floating fishing villages on the bay.",
+      fact: "Ha Long Bay has been a UNESCO World Heritage Site since 1994. About 1,600 people lived in its floating fishing villages until 2014, when more than 300 households were resettled ashore.",
       coordinates: "20.910° N, 107.183° E",
       bestTime: "Oct–Dec and Apr, for calm seas and less haze",
       nearestCity: "Hanoi (≈ 170 km)"
@@ -160,7 +160,7 @@
       category: "desert",
       symbol: "✦",
       tagline: "Natural yellow glass, fused from desert sand 29 million years ago.",
-      story: "About 29 million years ago something — most likely a meteorite impact, though no crater has ever been found — flash-melted this stretch of sand into glass. Wind and sand have polished the pieces ever since, and pale yellow, translucent fragments still lie scattered in the flat corridors between the long dunes of the Great Sand Sea. It is one of the few places on Earth where you can walk across a field of natural impact glass.",
+      story: "About 29 million years ago something — most likely a meteorite impact, though no crater has ever been found — flash-melted this stretch of sand into glass. Wind and sand have polished the pieces ever since, and pale yellow, translucent fragments still lie scattered in the flat corridors between the long dunes of the Great Sand Sea. It is one of the few places on Earth where you can walk across a field of natural desert glass.",
       fact: "The glass, called 'Libyan desert glass', was knapped into cutting tools in the Pleistocene, and a piece of it was set in a pendant found in Tutankhamun’s tomb.",
       coordinates: "25.283° N, 25.550° E",
       bestTime: "Oct–Mar, when the desert is cool enough to cross",
@@ -242,7 +242,7 @@
       category: "forest",
       symbol: "♣",
       tagline: "The 'Mistlands' — a temperate rainforest that drinks the sky.",
-      story: "On the western coast of Washington, ocean fog rolls in from the Pacific and the forest literally drinks it. The Hoh rainforest is one of the largest temperate rainforests in the US: 3,000-year-old Sitka spruce, mossy arches, and a green so deep it has its own word, 'Mistlands'. It gets about 3.5 metres of precipitation a year, nearly all of it as rain.",
+      story: "On the western coast of Washington, storms roll in from the Pacific and the forest wrings them out. The Hoh rainforest is one of the largest temperate rainforests in the US: 3,000-year-old Sitka spruce, mossy arches, and a green so deep it has its own word, 'Mistlands'. It gets about 3.5 metres of precipitation a year, nearly all of it as rain.",
       fact: "The Hoh River runs clear and cold even in winter because the forest’s dense canopy and cool soil keep it shaded; the water is one of the coldest freshwater systems on the US West Coast.",
       coordinates: "47.872° N, 124.013° W",
       bestTime: "Year-round; Jun–Sep is the driest, May the mistiest",
@@ -278,7 +278,7 @@
       fact: "Baobabs store up to 120,000 litres of water in their trunks — enough to survive years of drought, and enough to water a village.",
       coordinates: "20.250° S, 44.419° E",
       bestTime: "May–Oct (dry season), for the clearest light and sunsets",
-      nearestCity: "Morondava (≈ 15 km)"
+      nearestCity: "Morondava (≈ 15 km by road)"
     },
 
     // ---------- Glaciers & Ice ----------
@@ -344,7 +344,7 @@
       fact: "Baltoro’s lower course was first surveyed by Henry Godwin-Austen in 1860–61; in 1892 Martin Conway’s expedition became the first to explore the glacier along its whole length.",
       coordinates: "35.736° N, 76.381° E",
       bestTime: "Jun–Sep, the trekking and climbing season",
-      nearestCity: "Skardu (≈ 100 km)"
+      nearestCity: "Skardu (≈ 85 km)"
     },
 
     // ---------- Sacred & Ancient ----------
