@@ -3,6 +3,11 @@ import { cpuMeter, cheapest, fmtCpu, timingCheck, checkFrameCpu, screenshotPath 
 import { runLabelVeilChecks } from './label-veil.mjs';
 
 export async function runMapArtExtraChecks(browser, origin) {
+  // The names on the map against the panels over it: a check of its own,
+  // run from here so that both callers of this file run it — and first, so
+  // that a missed frame budget further down cannot keep it from running.
+  await runLabelVeilChecks(browser, origin);
+
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   const errors = [];
@@ -227,7 +232,4 @@ export async function runMapArtExtraChecks(browser, origin) {
   }
   console.log('map art: feature flags and editorial fallback hide unavailable controls OK');
 
-  // The names on the map against the panels over it: a check of its own,
-  // run from here so that both callers of this file run it.
-  await runLabelVeilChecks(browser, origin);
 }
