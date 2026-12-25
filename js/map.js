@@ -3929,7 +3929,12 @@ import {
       zoomTo(view.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), sx, sy);
     }, { passive: false });
     // Keyboard zoom for accessibility (buttons are also on the viewport).
+    // A focusable element needs a role and a name of its own: without them
+    // the stage was announced by its contents, forty marker glyphs in a row.
+    // The keys it takes are spelt out in the description it already had.
     stage.tabIndex = 0;
+    stage.setAttribute("role", "group");
+    stage.setAttribute("aria-label", "Flat map");
     stage.setAttribute("aria-describedby", "flat-instructions");
     const PAN_KEYS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
     stage.addEventListener("keydown", (e) => {
