@@ -79,9 +79,9 @@ export class PlaceLayer {
       button.setAttribute('aria-describedby', 'globe-place-card');
       button.style.setProperty('--accent', `var(--category-${place.category}, var(--gold))`);
       button.hidden = true;
-      const inspect = () => { if (this.restoring) return; onInspect(); this.show(place.id); };
-      button.addEventListener('pointerenter', inspect);
-      button.addEventListener('focus', inspect);
+      const inspect = pointer => { if (this.restoring) return; onInspect(); this.show(place.id, { pointer }); };
+      button.addEventListener('pointerenter', event => inspect({ x: event.clientX, y: event.clientY }));
+      button.addEventListener('focus', () => inspect());
       button.addEventListener('pointerleave', () => this.scheduleHide());
       button.addEventListener('blur', () => this.scheduleHide());
       button.addEventListener('click', () => {
@@ -112,6 +112,14 @@ export class PlaceLayer {
     this.card.addEventListener('pointerleave', () => this.scheduleHide());
     this.card.addEventListener('focusin', () => clearTimeout(this.dismissTimer));
     this.card.addEventListener('focusout', () => this.scheduleHide());
+    // A lift slides the ring from under a resting pointer; the card waits
+    // for the pointer's next move before deciding whether it has been left.
+    stage.addEventListener('pointermove', event => {
+      const rest = this.heldForLift;
+      if (!rest || (event.clientX === rest.x && event.clientY === rest.y)) return;
+      this.heldForLift = null;
+      this.scheduleHide();
+    });
     stage.addEventListener('keydown', event => {
       if (event.key === 'Escape' && this.activeId) { event.preventDefault(); this.hide(); }
     });
@@ -141,9 +149,11 @@ export class PlaceLayer {
       }
       this.fits.set(place.id, { width: Math.ceil(Math.min(maxWidth, textWidth)) + 30, lines: fit.lines, native, cta });
     }
-    if (this.activeId) this.show(this.activeId);
+    // The rings are still where the last frame drew them, for the old stage:
+    // any lift is worked out after the next frame (draw).
+    if (this.activeId) this.show(this.activeId, { afterDraw: true });
   }
-  show(id) {
+  show(id, { pointer = null, afterDraw = false } = {}) {
     const place = this.byId.get(id), fit = this.fits.get(id);
     if (!place || !fit) return;
     clearTimeout(this.dismissTimer);
@@ -176,20 +186,26 @@ export class PlaceLayer {
       this.parts.tag.hidden = true;
       this.cardSize = { width: this.card.offsetWidth, height: this.card.offsetHeight };
     }
-    // Still no room clear of the ring: ask for the globe to be lifted until
-    // the card fits under it (the app turns the camera; the next frame's
-    // positionCard then finds the room).
-    const marker = this.markers.find(point => point.id === id && point.visible);
-    if (marker && this.size && this.onCrowded && !this.cardPlace(marker).clear) {
-      const lift = marker.y - (this.size.height - CARD_EDGE - this.cardSize.height - CARD_ABOVE);
-      if (lift > 0 && marker.y - lift >= 24) this.onCrowded(lift + 1);
-    }
+    this.liftAfterDraw = afterDraw;
+    this.heldForLift = !afterDraw && this.liftIfCrowded() ? pointer : null;
     this.positionCard();
+  }
+  /** Still no room clear of the active ring: ask for the globe to be lifted
+   * until the card fits under it (the app turns the camera; the next frame's
+   * positionCard then finds the room). True when it asked. */
+  liftIfCrowded() {
+    const marker = this.markers.find(point => point.id === this.activeId && point.visible);
+    if (!marker || !this.size || !this.cardSize || !this.onCrowded || this.cardPlace(marker).clear) return false;
+    const lift = marker.y - (this.size.height - CARD_EDGE - this.cardSize.height - CARD_ABOVE);
+    if (lift <= 0 || marker.y - lift < 24) return false;
+    this.onCrowded(lift + 1);
+    return true;
   }
   scheduleHide() {
     clearTimeout(this.dismissTimer);
     this.dismissTimer = setTimeout(() => {
-      if (this.nodes.get(this.activeId) === document.activeElement || this.card.contains(document.activeElement) || this.card.matches(':hover')) return;
+      const ring = this.nodes.get(this.activeId);
+      if (this.heldForLift || ring === document.activeElement || ring?.matches(':hover') || this.card.contains(document.activeElement) || this.card.matches(':hover')) return;
       this.hide();
     }, 160);
   }
@@ -204,6 +220,8 @@ export class PlaceLayer {
       this.restoring = false;
     }
     this.activeId = null;
+    this.heldForLift = null;
+    this.liftAfterDraw = false;
     this.card.hidden = true;
   }
   /** Where the card goes for a ring: beside it (right, then left), else under
@@ -318,6 +336,12 @@ export class PlaceLayer {
     }
     this.commitClusters();
     this.positionCard();
+    // A resize left the lift for now, when the rings are where the new stage
+    // puts them. Asked after the frame: turning the globe needs another one.
+    if (this.liftAfterDraw) {
+      this.liftAfterDraw = false;
+      queueMicrotask(() => this.liftIfCrowded());
+    }
     this.drawMetrics.visibleMarkers = visibleMarkers;
     this.drawMetrics.labelledPlaces = this.labels.length;
     this.drawMetrics.placeLabelMs = out.placeLabelMs;

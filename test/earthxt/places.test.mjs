@@ -334,3 +334,73 @@ test('place adapter mirrors visibility, paints tracked names without preparation
     if (window === undefined) delete globalThis.window; else globalThis.window = window;
   }
 });
+
+// On a stage with no room for the card clear of its ring, the layer asks the
+// app to lift the globe (onCrowded). The lift must come from where the rings
+// are, and must not cost a resting pointer its card.
+test('a crowded card lifts from fresh ring positions and survives the ring sliding from under the pointer', async t => {
+  class Node {
+    constructor(tag) { this.tag = tag; this.dataset = {}; this.attributes = new Map(); this.events = new Map(); this.style = { setProperty() {} }; }
+    setAttribute(name, value) { this.attributes.set(name, value); }
+    addEventListener(name, fn) { this.events.set(name, fn); }
+    append() {}
+    contains() { return false; }
+    matches() { return false; }
+    get offsetWidth() { return parseFloat(this.style.width) || 200; }
+    get offsetHeight() { return 200; }
+  }
+  const document = globalThis.document;
+  globalThis.document = { createElement: tag => new Node(tag), activeElement: null };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const here = places.find(place => place.id === 'fez-medina');
+    const allRoles = readFontRoles(doc, ['map-label', 'hover-card', 'hover-name', 'native-name', 'hover-loc', 'hover-cta']);
+    const lifts = [], stage = new Node('stage');
+    const layer = new PlaceLayer(stage, new Node('layer'), [here], allRoles, new Map([[here.category, '#123456']]), { onCrowded: lift => lifts.push(lift) });
+    const ctx = { letterSpacing: '0px', fillText() {}, beginPath() {}, stroke() {}, moveTo() {}, lineTo() {}, arc() {}, fill() {} };
+    const camera = { ...here, distance: 2.05 };
+    const draw = (width, height) => layer.draw(ctx, camera, LEVELS[1], { width, height, focal: 300 },
+      { cols: width / 10, rows: height / 10, cellWidth: 10, cellHeight: 10, x: 0, y: 0 }, new Uint8Array(width * height / 100), true, true);
+    // The ring sits at the centre of a 300 x 280 stage; the 200px-tall card
+    // fits under it once the ring has risen to 280 - 8 - 200 - 14 = 58.
+    layer.resize(300, 280);
+    draw(300, 280);
+    const ring = layer.nodes.get(here.id);
+    ring.events.get('focus')();
+    assert.equal(lifts.length, 1);
+    assert.ok(Math.abs(lifts[0] - (140 - 58 + 1)) < 1e-6);
+    assert.equal(layer.card.hidden, false);
+    // Keyboard focus that moves on takes the card with it, lifted or not.
+    ring.events.get('blur')();
+    t.mock.timers.tick(200);
+    assert.equal(layer.card.hidden, true);
+    // A pointer resting on the ring: the lift moves the ring away and the
+    // browser reports a leave, but the pointer has not moved.
+    ring.events.get('pointerenter')({ clientX: 150, clientY: 140 });
+    assert.equal(lifts.length, 2);
+    stage.events.get('pointermove')({ clientX: 150, clientY: 140 });
+    ring.events.get('pointerleave')();
+    t.mock.timers.tick(200);
+    assert.equal(layer.card.hidden, false, 'the card stays while the pointer rests where it was');
+    // Its next real move decides: over neither ring nor card, the card goes.
+    stage.events.get('pointermove')({ clientX: 151, clientY: 140 });
+    t.mock.timers.tick(200);
+    assert.equal(layer.card.hidden, true);
+    // A resize with the card open: the rings are still where the old stage
+    // drew them, so nothing is asked until the next frame has placed them.
+    ring.events.get('focus')();
+    assert.equal(lifts.length, 3);
+    layer.resize(300, 260);
+    assert.equal(lifts.length, 3, 'no lift from the old stage\'s ring positions');
+    draw(300, 260);
+    await Promise.resolve();
+    assert.equal(lifts.length, 4, 'one lift after the frame');
+    assert.ok(Math.abs(lifts[3] - (130 - 38 + 1)) < 1e-6, `the lift comes from the ring's place on the new stage, not ${lifts[3]}`);
+    draw(300, 260);
+    await Promise.resolve();
+    assert.equal(lifts.length, 4, 'and not again on later frames');
+  } finally {
+    t.mock.timers.reset();
+    if (document === undefined) delete globalThis.document; else globalThis.document = document;
+  }
+});
