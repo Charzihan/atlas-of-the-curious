@@ -1,7 +1,7 @@
 /* Node-only Phase 7 regressions. Geometry needs no browser or font engine;
    the flow integration fixtures use explicitly synthetic, deterministic widths.
    Run: node scripts/checks/map-art-geometry.mjs — and with the unit tests,
-   through test/earthxt/map-art-geometry.test.mjs. */
+   through test/earthxt/node-checks.test.mjs. */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { containsLineBox, polygonBoxRuns, countrySlots, boxesOverlap, markerObstacle, createMapArtEngine } from '../../js/map-art.js';
