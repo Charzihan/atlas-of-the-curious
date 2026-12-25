@@ -28,7 +28,7 @@ import {
 } from "./labels.js";
 import { fitHoverTagline } from "./hover-card.js";
 import { readCategoryColors, categoryGlyph } from "./category-colors.js";
-import { wheelZooms } from "./gesture-hint.js";
+import { wheelZooms, show as showHint } from "./gesture-hint.js";
 import { routeToNearest } from "./nearest-target.js";
 import { createSeaEngine, IDLE_MAX_SENTENCES } from "./sea.js";
 import { createMapArtEngine, COUNTRY_MARKER } from "./map-art.js";
@@ -3830,15 +3830,31 @@ import {
       if (best) {
         showRoute({ lat, lon }, best.id);
         userLabel.textContent = "You are here · nearest: " + best.name + " (" + fmtKm(bestD) + ")";
+        userLabel.classList.remove("is-error");   // a retry that worked
         userLabel.classList.add("is-visible");
       }
       placeUserMarker();
       // If reduced motion, keep it static (no CSS animation is fine).
     });
-    listen("atlas:locate-error", () => {
+    /* "Locate me" failed. The label beside the visitor's dot only exists after
+       a first success, so a first refusal used to say nothing at all: the
+       button flickered and went back. Without a dot the message goes in the
+       map's own transient pill (a status region, so it is announced too); with
+       one it stays beside the dot, and is repeated to the page's live region
+       because that label is hidden from assistive technology. js/app.js may
+       pass the GeolocationPositionError code as the event's detail. */
+    listen("atlas:locate-error", (e) => {
+      const code = e && e.detail && e.detail.code;
+      const msg = code === 1 ? "Location is blocked for this page — allow it in the browser and try again"
+        : code === 3 ? "Finding your location took too long — try again"
+        : "Couldn't get your location — allow it and try again";
       if (userLabel) {
-        userLabel.textContent = "Couldn't get your location — allow it and try again";
+        userLabel.textContent = msg;
         userLabel.classList.add("is-visible", "is-error");
+        const live = $("live-status");
+        if (live) live.textContent = msg;
+      } else {
+        showHint(msg, 5200);
       }
     });
 
