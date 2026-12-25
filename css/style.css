@@ -1777,3 +1777,23 @@ html { scroll-padding-top: 92px; }
 /* Phones: the flat sea steps further back on a small, dense map. */
 @media (max-width: 640px) { .map-sea:not(.map-clouds) { opacity: 0.3; } }
 
+
+/* ---------- One focus ring ---------- */
+/* Keyboard focus is the ring the map and globe controls draw (css/globe.css),
+   on every button of the page, the dialog and the field guide: hover and
+   focus used to share one 1px gold border, and the daily card showed nothing.
+   Declared last so it outranks the `outline: none` beside each hover rule.
+   Inside the dialog and the reader the ring hugs the control, where a wider
+   one would be clipped by the scrolling edge. */
+.daily-card:focus-visible,
+.surprise-btn:focus-visible,
+.ghost-btn:focus-visible,
+.icon-btn:focus-visible,
+.reader-btn:focus-visible,
+.notebook-btn:focus-visible,
+.notebook-input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+#place-dialog :is(.ghost-btn, .icon-btn, .notebook-btn, .notebook-input):focus-visible,
+.reader :is(.reader-btn, .icon-btn):focus-visible { outline-offset: 1px; }
