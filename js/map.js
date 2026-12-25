@@ -3149,6 +3149,30 @@ import {
     card.appendChild(cardLoc);
     card.appendChild(cardTag); card.appendChild(cardCoords); card.appendChild(cardCta);
     stage.appendChild(card);
+    /* Only the card's link takes the pointer (css/style.css): the body is
+       transparent to it, so a ring or a cluster the card happens to cover can
+       still be hovered and clicked, and a touch whose emulated hover raised the
+       card under the finger still lands on the ring it was aimed at. The card
+       therefore cannot learn from mouseenter that the pointer is resting on
+       it; it is told by geometry instead. */
+    let cardPtrIn = false;
+    const overCard = (cx, cy) => {
+      if (!cardVisibleId) return false;
+      const r = card.getBoundingClientRect();
+      return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
+    };
+    listen("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const was = cardPtrIn;
+      cardPtrIn = overCard(e.clientX, e.clientY);
+      if (cardPtrIn && !was) clearTimeout(cardHideTimer);
+      // Off the card and not back on its own dot: the usual grace, then gone.
+      else if (was && !cardPtrIn && !(hoveredX && hoveredX.p.id === cardVisibleId)) scheduleHideCard();
+    }, { passive: true });
+    // A pointer that left the map altogether is not resting on anything.
+    viewport.addEventListener("pointerleave", () => {
+      if (cardPtrIn) { cardPtrIn = false; scheduleHideCard(); }
+    }, { signal: buildListeners.signal });
     card.addEventListener("mouseenter", () => clearTimeout(cardHideTimer));
     card.addEventListener("mouseleave", () => scheduleHideCard());
     // Tabbing from a dot into its card's link keeps the card open.
@@ -3425,9 +3449,10 @@ import {
       card.classList.add("is-visible");
     }
     // Leaving a dot gives the pointer a moment to reach its card's link.
+    // So does resting on the card itself, wherever on it the pointer is.
     function scheduleHideCard() {
       clearTimeout(cardHideTimer);
-      cardHideTimer = setTimeout(hideCard, 280);
+      cardHideTimer = setTimeout(() => { if (!cardPtrIn) hideCard(); }, 280);
     }
     // A timed dismissal never yanks focus out of the card; a forced one
     // (Escape, a filter, the globe view) hands focus back to the page first.
@@ -3564,8 +3589,22 @@ import {
       // these), and both light the same grid card.
       x.enter = enter;
       x.leave = leave;
-      m.addEventListener("mouseenter", enter);
-      m.addEventListener("mouseleave", leave);
+      /* A dot lying under another place's card answers the pointer now, and
+         the way from a dot to its card's link often crosses one. So a dot
+         entered through the open card waits a beat before taking the card
+         over: passing across it changes nothing, stopping on it does, and a
+         click opens it either way. */
+      let intent = 0;
+      m.addEventListener("mouseenter", (e) => {
+        clearTimeout(intent); intent = 0;
+        if (cardVisibleId && cardVisibleId !== p.id && overCard(e.clientX, e.clientY)) {
+          intent = setTimeout(() => { intent = 0; enter(); }, 140);
+        } else enter();
+      });
+      m.addEventListener("mouseleave", () => {
+        if (intent) { clearTimeout(intent); intent = 0; return; }
+        leave();
+      });
       m.addEventListener("focus", () => { if (!restoringFocus) enter(); });
       m.addEventListener("focus", () => revealInView(m));
       m.addEventListener("blur", leave);
@@ -3574,6 +3613,7 @@ import {
       // clicks were needed).
       m.addEventListener("click", (e) => {
         e.stopPropagation();
+        clearTimeout(intent); intent = 0;
         hideCard();
         const target = "#/place/" + encodeURIComponent(p.id);
         // A closed note keeps its hash, so reopening it re-runs the route.

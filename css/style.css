@@ -1238,6 +1238,12 @@ dialog::backdrop {
 }
 
 .map-card.is-visible { opacity: 1; pointer-events: auto; }
+/* On the flat map only the link takes the pointer: the card often lies over
+   neighbouring rings, and they must stay hoverable and clickable through it
+   (js/map.js keeps the card open by geometry instead). */
+.map-stage .map-card.is-visible { pointer-events: none; }
+.map-stage .map-card.is-visible .map-card-cta { pointer-events: auto; }
+.map-stage .map-card-cta { width: fit-content; }
 .map-card[data-side="right"] { transform: translateX(8px); }
 .map-card[data-side="left"]  { transform: translateX(-8px); }
 .map-card.is-visible[data-side="right"] { transform: translateX(0); }
