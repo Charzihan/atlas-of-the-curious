@@ -92,9 +92,16 @@ import {
      stopped growing while the hero kept going; at 32 it clears a 4K hero, and
      below it nothing about the scaling changes. */
   const PX_MAX = 32;
-  // Mobile floor is low so the whole grid fits the content width — at 8px a
-  // 96-col grid would be ~770px and get clipped on a phone.
-  const PX_MIN = isMobile ? 4 : 8;
+  /* The smallest a grid cell may be. A floor must never override the fit: at
+     8px the 240-column grid is 1155px wide whatever the window is, so every
+     stacked layout between 641 and 1099px (a tablet, a narrow laptop window, a
+     phone on its side) showed a cropped map with three to fourteen places off
+     screen and no control that reached them. 4.4px is what that grid needs to
+     fit a 641px window by width, so from there up the whole world is in view
+     and CROP_MAX (below) is again the only thing that crops it; the markers
+     and names are a constant size on screen and do not shrink with the cell.
+     The phone grid is half as many columns and has always had its own floor. */
+  const PX_MIN = isMobile ? 4 : 4.4;
   /* How much of the world grid's height the cover fit may push off-screen, top
      and bottom together — see computePX(). 18% is 9% a side: 9% of 62 rows is
      5.6 rows, 16.2 degrees of latitude, so what leaves the hero is the Arctic
@@ -2061,7 +2068,10 @@ import {
     if (stage) stage.style.touchAction = view.zoom > 1.001 ? "none" : "pan-y";
     // Pan buttons, for anyone who cannot drag; only a zoomed map can pan.
     const panPad = document.querySelector(".pan-pad");
-    if (panPad) panPad.hidden = !(view.zoom > 1.001);
+    // …or one a very short window crops past the cover fit's own budget (a
+    // phone on its side), where zoom 1 already hides places above and below.
+    const overY = (mapH * view.zoom - vpH) / 2, overX = (mapW * view.zoom - vpW) / 2;
+    if (panPad) panPad.hidden = !(view.zoom > 1.001 || overX > 1 || overY > mapH * CROP_MAX / 2 + 1);
     reclusterFlat(false);
     queueVeil();   // …but it can slide one under the header or a panel
     // Panning moves labels with the map and changes nothing about where they
