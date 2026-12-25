@@ -100,7 +100,7 @@ export function jsonLd(data) {
 export function foot(path = "") {
   const credits = path === "credits/" ? "" : ` <a href="${up(path)}credits/">Credits and licences</a>.`;
   return `<footer class="foot">
-      <p><span class="brand" aria-hidden="true">&#10022;</span> ${esc(site.name)} &mdash; a static, dependency-free site. No cookies, no trackers, no external requests.</p>
+      <p><span class="brand" aria-hidden="true">&#10022;</span> ${esc(site.name)} &mdash; a static site: no cookies, no trackers, no third-party requests.</p>
       <p class="note">Coordinates approximate. Pack water, sunscreen, and humility.${credits}</p>
     </footer>`;
 }

@@ -90,7 +90,7 @@ try {
     await Promise.all([page.waitForURL(`${server.origin}/#/place/salar-de-uyuni`), page.keyboard.press('Enter')]);
     await page.waitForFunction(() => document.getElementById('place-dialog').open);
     assert.equal(await view(), 'globe');
-    // A closed note keeps its hash; the same marker opens it again.
+    // A closed note leaves its route; the same marker opens it again.
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('place-dialog').open);
     await marker.focus();

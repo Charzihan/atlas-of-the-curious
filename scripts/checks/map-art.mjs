@@ -205,16 +205,11 @@ async function checkArtDismissal(page) {
   });
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('place-dialog').open);
-  // Closing the dialog retains its hash and unpinned preview until navigation.
-  assert.equal(await page.evaluate(() => location.hash), '#/place/shibuya-crossing');
-  assert.deepEqual(await page.evaluate(() => {
-    const d = window.ATLAS_MAP_ART.debug();
-    return { request: d.request, result: d.result };
-  }), preview, 'dialog Escape changed the story preview');
-  assert.equal(await page.locator('#map-art-clear').evaluate(el => el.hidden), false);
-  await page.evaluate(() => { location.hash = '#/'; });
+  // Closing the dialog leaves its route, which clears the unpinned preview.
+  assert.equal(await page.evaluate(() => location.hash), '#/');
+  assert(preview.result, 'the open note showed no story preview');
   await page.waitForFunction(() => window.ATLAS_MAP_ART.debug().result === null);
-  await assertCleared('leaving the place hash did not clear its unpinned preview');
+  await assertCleared('closing the note did not clear its unpinned preview');
   console.log('  map art dismissal: sea/text clicks, pan preservation, Escape and dialog preview preservation OK');
 }
 

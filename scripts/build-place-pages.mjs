@@ -113,7 +113,7 @@ ${head({ title, description: describe(p), path: `places/${p.id}/`, type: "articl
     </div>
     <div class="field-grid">
       <div class="field"><span>Best time to visit</span><em>${esc(p.bestTime)}</em></div>
-      <div class="field"><span>Nearest major city</span><em>${esc(p.nearestCity)}</em></div>
+      <div class="field"><span>Nearest town or city</span><em>${esc(p.nearestCity)}</em></div>
       <div class="field"><span>Approximate coordinates</span><em>${esc(p.coordinates)}</em></div>
     </div>
     <div class="actions">

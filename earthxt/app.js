@@ -59,7 +59,7 @@ function setRotation(enabled) {
   if (state.autoRotate !== enabled) { state.autoRotate = enabled; invalidate(); }
   $('rotate-toggle')?.setAttribute('aria-pressed', String(enabled));
   // One name for one setting; the pressed state and the icon say whether it is on.
-  $('rotate-toggle')?.setAttribute('aria-label', 'Auto-rotate');
+  if (!embeddedMode) $('rotate-toggle')?.setAttribute('aria-label', 'Auto-rotate');
   setText('rotate-icon', enabled ? 'Ⅱ' : '▷');
   setText('rotate-text', 'Auto-rotate');
 }
@@ -110,7 +110,7 @@ function updateLOD(next) {
     button.setAttribute('aria-pressed', String(active));
   }
   setText('level-number', `${String(next.index).padStart(2, '0')} / ${String(LEVELS.length - 1).padStart(2, '0')}`);
-  setText('view-level', `${String(next.index).padStart(2, '0')} — ${next.name.toUpperCase()} VIEW`);
+  setText('view-level', embeddedMode ? next.name : `${String(next.index).padStart(2, '0')} — ${next.name.toUpperCase()} VIEW`);
   setText('view-description', next.description);
   if ($('border-legend')) $('border-legend').hidden = !next.borders;
   setText('live-status', `${next.name} detail. ${next.description}`);

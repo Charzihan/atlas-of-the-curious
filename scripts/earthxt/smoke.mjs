@@ -490,7 +490,7 @@ try {
   assert.equal(pinched.activePointers, 0);
   // Loading failure is recoverable and never strands the user on a blank globe.
   const fallback = await context.newPage();
-  await fallback.route('**/data/world.bin', route => route.fulfill({ status: 503, body: '' }));
+  await fallback.route('**/data/world.bin*', route => route.fulfill({ status: 503, body: '' }));
   await fallback.goto(server.origin + '/dist/earthxt/?bench');
   await fallback.waitForFunction(() => window.EARTHXT_DEBUG?.snapshot().visibleGlyphs > 0);
   assert.equal(await fallback.evaluate(() => EARTHXT_DEBUG.snapshot().source), 'synthetic');

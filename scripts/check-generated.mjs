@@ -41,8 +41,10 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 /* Generators that rewrite tracked files in place. To cover another one, add a
    line: the command that regenerates, and the files or directories it owns. */
 const REGENERATED = [
-  { name: "places/", command: ["scripts/build-place-pages.mjs"], outputs: ["places"],
-    fix: "pnpm build" }
+  { name: "static pages", command: ["scripts/build-place-pages.mjs"],
+    outputs: ["places", "credits", "sitemap.xml", "404.html"], fix: "pnpm build" },
+  // Last: the precache list and cache name hash everything the steps above write.
+  { name: "sw.js", command: ["scripts/build-sw.mjs"], outputs: ["sw.js"], fix: "pnpm build" }
 ];
 
 // Every file under `rel` (a file or a directory), as a Map of path → bytes.
@@ -111,6 +113,9 @@ function checkVendor() {
     }
   };
   walk(src);
+  // vendor.mjs also copies the library's licence beside the modules.
+  const licence = path.join(root, "node_modules", "@chenglou", "pretext", "LICENSE");
+  if (existsSync(licence)) wanted.set(path.join("vendor", "pretext", "LICENSE"), readFileSync(licence));
   return { count: wanted.size, problems: compare(snapshot(path.join("vendor", "pretext")), wanted) };
 }
 

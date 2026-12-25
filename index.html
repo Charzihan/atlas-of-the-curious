@@ -69,6 +69,7 @@
   <script src="js/reader.js" type="module" defer></script>
   <script src="js/app.js" defer></script>
   <script src="js/map.js" type="module" defer></script>
+  <script src="js/map-fallback.js" type="module"></script>
   <script src="js/views.js" type="module" defer></script>
 </head>
 <!-- The full-screen classes are in the markup so a wide screen's first paint
@@ -197,7 +198,7 @@
             <li><span class="key-ring" aria-hidden="true">2</span>several: zoom in</li>
           </ul>
           <span class="atlas-scale for-flat">equirectangular · every ring on its true coordinates</span>
-          <span class="atlas-scale for-globe">perspective globe · <span id="view-level">00 — PLANET VIEW</span> · <span id="coordinates">18.00° N &nbsp; 24.00° W</span></span>
+          <span class="atlas-scale for-globe">perspective globe · <span id="view-level">Planet</span> · <span id="coordinates">18.00° N &nbsp; 24.00° W</span></span>
           <a class="atlas-more" href="#hero-title"><span data-place-count>40</span> field notes below <span aria-hidden="true">↓</span></a>
         </div>
       </div>
@@ -298,7 +299,7 @@
       </div>
       <div class="field-grid">
         <div class="field"><span>Best time to visit</span><em id="dialog-besttime"></em></div>
-        <div class="field"><span>Nearest major city</span><em id="dialog-nearest"></em></div>
+        <div class="field"><span>Nearest town or city</span><em id="dialog-nearest"></em></div>
       </div>
       <p class="dialog-coords" id="dialog-coords"></p>
     </div>

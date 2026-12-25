@@ -1322,7 +1322,13 @@
     render();
   }
   function locateMe() {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      // No geolocation at all reads as "unavailable" to the map's notice.
+      if (typeof window.CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("atlas:locate-error", { detail: { code: 2 } }));
+      }
+      return;
+    }
     var btn = $("map-locate");
     if (btn) { btn.textContent = "⌖ Locating…"; }
     navigator.geolocation.getCurrentPosition(function (pos) {
@@ -1335,10 +1341,10 @@
         }));
       }
       setDistanceSort();
-    }, function () {
+    }, function (err) {
       if (btn) btn.textContent = "⌖ Locate me";
       if (typeof window.CustomEvent === "function") {
-        window.dispatchEvent(new CustomEvent("atlas:locate-error"));
+        window.dispatchEvent(new CustomEvent("atlas:locate-error", { detail: { code: err && err.code } }));
       }
     }, { timeout: 10000, maximumAge: 600000 });
   }
