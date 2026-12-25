@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { gzipSync } from 'node:zlib';
-import { Geography, syntheticGeography } from '../../earthxt/geography.js';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { Geography, syntheticGeography, loadGeography } from '../../earthxt/geography.js';
+import { packGeography, PACK_NAME } from '../../scripts/earthxt/pack-data.mjs';
 import { LEVELS } from '../../earthxt/lod.js';
 const raw = await readFile(new URL('../../earthxt/data/world.bin', import.meta.url));
 const metadataText = await readFile(new URL('../../earthxt/data/world.json', import.meta.url), 'utf8');
@@ -24,6 +25,66 @@ test('local payload is complete, contains valid IDs, and meets the geographic bu
     assert.equal(level.riverOffset, level.offset + 2 * level.bytes);
   }
   assert.throws(() => new Geography(metadata, buffer.slice(0, 100)), /incomplete/);
+});
+const pack = await readFile(new URL(`../../earthxt/data/${PACK_NAME}`, import.meta.url));
+test('the pack browsers download inflates byte for byte to world.bin', async () => {
+  assert.deepEqual([pack[0], pack[1]], [0x1f, 0x8b], 'gzip magic, which the loader sniffs');
+  assert.ok(gunzipSync(pack).equals(raw), 'stale pack: run node scripts/earthxt/pack-data.mjs');
+  // The browser's decoder agrees with zlib's.
+  const inflated = await new Response(new Blob([pack]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  assert.ok(Buffer.from(inflated).equals(raw));
+  assert.ok(pack.byteLength < raw.byteLength / 5, `${pack.byteLength}`);
+  assert.ok(gunzipSync(packGeography(raw)).equals(raw));
+});
+
+/** Run loadGeography() against the checked-in files, or `files` in their
+ * place (null: 404), with or without a DecompressionStream; returns the
+ * geography and the file names requested, in order. */
+async function load({ files = {}, decompression = true } = {}) {
+  const requests = [], original = { fetch: globalThis.fetch, stream: globalThis.DecompressionStream };
+  globalThis.fetch = async url => {
+    const name = String(url).split('/').pop();
+    requests.push(name);
+    if (files[name] === null) return new Response('', { status: 404 });
+    return new Response(files[name] ?? await readFile(new URL(String(url))));
+  };
+  if (!decompression) delete globalThis.DecompressionStream;
+  try { return { geography: await loadGeography(), requests }; }
+  finally { globalThis.fetch = original.fetch; globalThis.DecompressionStream = original.stream; }
+}
+const sameWorld = loaded => {
+  assert.equal(loaded.loadedBytes, geography.loadedBytes);
+  for (const [id, { grid, relief, rivers }] of geography.levels) {
+    assert.deepEqual(loaded.levels.get(id).grid, grid);
+    assert.deepEqual(loaded.levels.get(id).relief, relief);
+    assert.deepEqual(loaded.levels.get(id).rivers, rivers);
+  }
+};
+test('loadGeography fetches and inflates the pack, never the raw file', async () => {
+  const { geography: loaded, requests } = await load();
+  assert.deepEqual(requests.sort(), ['world.bin.pack', 'world.json']);
+  sameWorld(loaded);
+  // A host that serves the pack with Content-Encoding hands over inflated bytes.
+  const served = await load({ files: { 'world.bin.pack': raw } });
+  assert.deepEqual(served.requests.sort(), ['world.bin.pack', 'world.json']);
+  sameWorld(served.geography);
+});
+test('loadGeography falls back to the raw world.bin', async () => {
+  // No DecompressionStream (Safari before 16.4, Firefox before 113): the pack is not even requested.
+  const old = await load({ decompression: false });
+  assert.deepEqual(old.requests.sort(), ['world.bin', 'world.json']);
+  sameWorld(old.geography);
+  const stale = packGeography(raw.subarray(0, 1000));
+  for (const [reason, broken] of [['missing', null], ['truncated', pack.subarray(0, pack.byteLength - 4000)],
+    ['corrupt', Buffer.concat([pack.subarray(0, 5000), Buffer.alloc(64, 0xff), pack.subarray(5064)])],
+    ['not a pack', Buffer.from('<!doctype html>')], ['from another build', stale]]) {
+    const { geography: loaded, requests } = await load({ files: { 'world.bin.pack': broken } });
+    assert.deepEqual(requests, ['world.json', 'world.bin.pack', 'world.bin'], reason);
+    sameWorld(loaded);
+  }
+  // With neither file the load fails, and the globe turns to its synthetic Earth.
+  await assert.rejects(load({ files: { 'world.bin.pack': null, 'world.bin': null } }), /Could not load the local geography/);
+  await assert.rejects(load({ files: { 'world.json': null } }), /Could not load the local geography/);
 });
 test('real-world continental locations and oceans classify correctly at every LOD', () => {
   for (const level of LEVELS) {

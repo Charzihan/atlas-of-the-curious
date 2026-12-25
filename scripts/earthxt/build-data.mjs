@@ -5,6 +5,8 @@
  * Relief: Terrain Tiles (land heights, sea depths) with Copernicus GLO-90 for
  * the Greenland and Antarctic ice surface (see ./terrain.mjs, ./fetch-sources.mjs).
  * Fetch the sources first with `pnpm fetch:earthxt-sources`.
+ * Writes world.bin (canonical), world.json and world.bin.pack, the gzip copy
+ * browsers download (see ./pack-data.mjs, which also rebuilds the pack alone).
  * Set GEO_RASTER_OUTPUT_DIR to write earthxt/data/ beneath another root.
  * Only run when regenerating geography; the generated files are checked in.
  * Usage: node scripts/earthxt/build-data.mjs [countries.geojson] [terrain-dir] [ice-surface.bin] [rivers.geojson]
@@ -18,6 +20,7 @@ import { LEVELS } from '../../earthxt/lod.js';
 import { RELIEF } from '../../earthxt/geography.js';
 import { rasterizeRivers } from './rivers.mjs';
 import { decodePNG, TerrainGrid, decodeIceGrid, ICE_GRID, TERRAIN_ZOOM } from './terrain.mjs';
+import { packGeography, PACK_NAME } from './pack-data.mjs';
 
 const root = new URL('../../', import.meta.url);
 const data = name => fileURLToPath(new URL(`data/${name}`, root));
@@ -110,10 +113,12 @@ const metadata = JSON.stringify({ version: 3, source: 'Natural Earth 1:50m Admin
   rivers: { source: 'Natural Earth 1:50m rivers and lake centerlines', license: 'Public domain',
     sourceURL: 'https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-rivers-lake-centerlines/' },
   bytes: binary.byteLength, levels, countries });
-if (gzipSync(binary).byteLength + gzipSync(metadata).byteLength > 10 * 1024 * 1024) throw new Error('Geographic payload exceeds the 10 MB compressed budget.');
+const pack = packGeography(binary), compressedBytes = pack.byteLength + gzipSync(metadata).byteLength;
+if (compressedBytes > 10 * 1024 * 1024) throw new Error('Geographic payload exceeds the 10 MB compressed budget.');
 const outputRoot = process.env.GEO_RASTER_OUTPUT_DIR ?? fileURLToPath(root);
 const outputDir = join(outputRoot, 'earthxt', 'data');
 await mkdir(outputDir, { recursive: true });
 await writeFile(join(outputDir, 'world.bin'), binary);
+await writeFile(join(outputDir, PACK_NAME), pack);
 await writeFile(join(outputDir, 'world.json'), metadata + '\n');
-console.log(`${countries.length} countries, ${levels.length} LODs, ${binary.byteLength.toLocaleString()} bytes; ${gzipSync(binary).byteLength + gzipSync(metadata).byteLength} bytes gzip.`);
+console.log(`${countries.length} countries, ${levels.length} LODs, ${binary.byteLength.toLocaleString()} bytes; ${compressedBytes.toLocaleString()} bytes gzip (${PACK_NAME}: ${pack.byteLength.toLocaleString()}).`);
