@@ -14,7 +14,10 @@
    - Never listed: the social preview image and the install icons (crawlers
      and the operating system fetch those, pages do not), and the raw globe
      raster earthxt/data/world.bin whenever its packed form world.bin.pack
-     exists beside it.
+     exists beside it. Only a browser without DecompressionStream asks for
+     the raw file; the worker stores it when the globe first fetches it, so
+     on such a browser the globe works offline only after it has been opened
+     online once. Listing it would cost every other visitor 3.97 MB.
    - The cache name ends in a number derived from a SHA-256 over every listed
      file and over sw.js itself (without this block). Any release that changes
      a shipped byte therefore renames the cache, and one that changes none

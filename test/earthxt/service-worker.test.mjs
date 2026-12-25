@@ -50,7 +50,9 @@ test('service worker precaches every globe dependency', async () => {
 // `names` are caches the origin already holds (this site's and other projects').
 const ROOT = 'https://atlas.example', SUB = 'https://atlas.example/atlas-of-the-curious/';
 const answer = (url, status = 200, extra = {}) => ({ url, status, ok: status >= 200 && status < 300, type: 'basic', redirected: false, clone() { return this; }, ...extra });
-function worker({ scope, fetch = async request => answer(request.url), names = [], saveData = false }) {
+function worker({ scope, fetch = async request => answer(request.url), names = [], saveData = false, selfMessage = true, open = [] }) {
+  // The pages of this site that are open, as the worker sees them.
+  const navigated = [], windows = open.map(url => ({ url, navigate: async to => { navigated.push(to); } }));
   const handlers = new Map(), stores = new Map(names.map(name => [name, new Map()])), requests = [];
   const tracked = async request => { requests.push(request); return fetch(request); };
   const keyOf = key => typeof key === 'string' ? key : key.url;
@@ -68,7 +70,9 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
   class Response { static redirect(url) { return { redirect: url }; } static error() { return { error: true }; } }
   runInNewContext(source, {
     URL, Request, Response,
-    self: { location: { origin: ROOT }, registration: scope && { scope }, clients: { claim: async () => {} }, navigator: { connection: { saveData } },
+    self: { location: { origin: ROOT }, clients: { claim: async () => {}, matchAll: async options => (options.type === 'window' ? windows : []) }, navigator: { connection: { saveData } },
+      // A worker may post to itself; `selfMessage: false` is a browser that does not deliver that.
+      registration: scope && { scope, active: selfMessage ? { postMessage: data => { queueMicrotask(() => message(data)); } } : undefined },
       addEventListener: (name, callback) => handlers.set(name, callback), skipWaiting() {} },
     fetch: tracked,
     caches: { open: async name => cache(name), keys: async () => [...stores.keys()], delete: async name => stores.delete(name),
@@ -79,6 +83,12 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
   // Work an event keeps the worker alive for; `idle` resolves once it is done.
   const pending = [];
   const idle = async () => { while (pending.length) await pending.pop(); await settle(); };
+  // A message event: from the worker to itself, or from a page. Returns how many promises it was asked to wait for.
+  const message = data => {
+    const held = pending.length;
+    handlers.get('message')?.({ data, waitUntil: promise => { pending.push(promise); } });
+    return pending.length - held;
+  };
   const request = async (url, mode = 'no-cors') => {
     let response;
     handlers.get('fetch')({ request: mode === 'navigate' ? { method: 'GET', mode, url } : new Request(url),
@@ -87,7 +97,7 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
     await settle();
     return result;
   };
-  return { stores, requests, idle, install: () => lifecycle('install'), activate: () => lifecycle('activate'), request, navigate: url => request(url, 'navigate'),
+  return { stores, requests, navigated, idle, message, held: () => pending.length, install: () => lifecycle('install'), activate: () => lifecycle('activate'), request, navigate: url => request(url, 'navigate'),
     own: () => stores.get(CACHE) };
 }
 const offline = async () => { throw new Error('offline'); };
@@ -106,6 +116,10 @@ test('precache and runtime fills bypass the HTTP cache and stay inside the scope
   await sw.request(`${SUB}js/not-precached.js`);
   assert.equal(sw.requests.at(-1).cache, 'no-cache');
   assert.equal(sw.requests.at(-1).url, `${SUB}js/not-precached.js`);
+  // The raw raster a browser without DecompressionStream asks for is not in
+  // the lists; it is stored when the globe first fetches it.
+  await sw.request(`${SUB}earthxt/data/world.bin`);
+  assert.ok(sw.own().has(`${SUB}earthxt/data/world.bin`));
 });
 
 test('the background fetch resumes on a later visit, shares a download in flight, and respects the data saver', async () => {
@@ -153,11 +167,98 @@ test('the background fetch resumes on a later visit, shares a download in flight
   assert.ok(lean.own().has(`${SUB}earthxt/app.js`), 'still stored when a page asks for it');
 });
 
+test('the background fetch runs inside an event of its own, so the browser does not stop the worker part-way', async () => {
+  // Activation must not wait for it (requests are held back until activation
+  // ends), so an event has to: the worker's message to itself, or the page's.
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const first = SUB + LATER[0].slice(1);
+  const slowly = async request => { if (request.url === first) await gate; return answer(request.url); };
+  const sw = worker({ scope: SUB, fetch: slowly });
+  await sw.install();
+  await sw.activate();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(sw.requests.at(-1).url, first, 'activation is over while the first background file is still on its way');
+  assert.equal(sw.held(), 1, 'and a message event is keeping the worker alive for the rest');
+  release();
+  await sw.idle();
+  assert.deepEqual([...sw.own().keys()].sort(), urls(CORE).sort());
+
+  // Where a worker's message to itself is not delivered, the page's does the same; any other message does nothing.
+  const other = worker({ scope: SUB, selfMessage: false, fetch: async request => { await new Promise(resolve => setTimeout(resolve, 1)); return answer(request.url); } });
+  await other.install();
+  await other.activate();
+  assert.equal(other.held(), 0);
+  assert.equal(other.message('something else'), 0);
+  assert.equal(other.message('fill'), 1);
+  await other.idle();
+  assert.deepEqual([...other.own().keys()].sort(), urls(CORE).sort());
+  assert.equal(new Set(other.requests.map(request => request.url)).size, other.requests.length, 'no file twice');
+});
+
+test('a file a page is already downloading is not downloaded again by the background fetch', async () => {
+  // The visitor opens the globe a moment after load: the page asks for the
+  // raster itself, and the background list reaches it while that answer is
+  // still on its way.
+  const raster = CORE.find(path => path.startsWith('/earthxt/data/world.bin'));
+  const url = SUB + raster.slice(1);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const sw = worker({ scope: SUB, selfMessage: false, fetch: async request => { if (request.url === url) await gate; return answer(request.url); } });
+  await sw.install();
+  await sw.activate();
+  const asked = sw.request(url);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(sw.message('fill'), 1);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(sw.requests.filter(request => request.url === url).length, 1, 'the background fetch waits for the page\'s copy');
+  release();
+  assert.equal((await asked).url, url);
+  await sw.idle();
+  assert.equal(sw.requests.filter(request => request.url === url).length, 1);
+  assert.deepEqual([...sw.own().keys()].sort(), urls(CORE).sort(), 'and goes on to the rest of the list');
+
+  // A page's download that fails does not stop the background fetch from trying the file itself.
+  let failures = 1;
+  const flaky = worker({ scope: SUB, selfMessage: false, fetch: async request => {
+    if (request.url === url && failures-- > 0) throw new Error('reset');
+    return answer(request.url);
+  } });
+  await flaky.install();
+  await flaky.activate();
+  await assert.rejects(flaky.request(url));
+  flaky.message('fill');
+  await flaky.idle();
+  assert.ok(flaky.own().has(url));
+});
+
 test('activation deletes this site\'s older caches and leaves every other project\'s alone', async () => {
   const sw = worker({ scope: SUB, names: ['atlas-of-the-curious-v17', 'portfolio-v3', 'another-project-assets'] });
   await sw.install();
   await sw.activate();
   assert.deepEqual([...sw.stores.keys()].sort(), ['another-project-assets', CACHE, 'portfolio-v3'].sort());
+});
+
+test('a release that replaces an older one reloads the open pages once; a first install reloads nothing', async () => {
+  // Those pages were built by the old worker: new HTML from the network,
+  // old stylesheets and scripts from its cache.
+  const open = [`${SUB}#/place/petra`, `${SUB}places/petra/`];
+  const update = worker({ scope: SUB, names: ['atlas-of-the-curious-v18', 'portfolio-v3'], open });
+  await update.install();
+  await update.activate();
+  await update.idle();
+  assert.deepEqual(update.navigated, open, 'each to its own address');
+  await update.navigate(SUB);
+  await update.idle();
+  assert.equal(update.navigated.length, open.length);
+
+  for (const names of [[], ['portfolio-v3']]) {
+    const first = worker({ scope: SUB, names, open });
+    await first.install();
+    await first.activate();
+    await first.idle();
+    assert.deepEqual(first.navigated, []);
+  }
 });
 
 test('an error response is passed on but never stored or replayed', async () => {

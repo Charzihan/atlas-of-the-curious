@@ -31,12 +31,14 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      # postinstall re-vendors pretext into vendor/; the diff below is the
-      # check that the committed copy is what the lockfile installs.
+      # postinstall re-vendors pretext into vendor/; the last step below is the
+      # check that the committed copy is what the lockfile installs. It reads
+      # git status rather than git diff so that a vendored file missing from
+      # the repository (untracked after the install) fails it too.
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - name: The checks left the tree as committed
-        run: git diff --exit-code
+        run: test -z "$(git status --porcelain)" || { git status --short; git diff; exit 1; }
 
   browser:
     needs: check

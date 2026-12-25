@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { dirForLang } from "../js/text.js";
 import { root, site, abs, esc, head, back, foot } from "./page-shell.mjs";
 import { creditsPage } from "./build-credits.mjs";
+import { countriesOf } from "./validate-data.mjs";
 
 function load() {
   const src = readFileSync(path.join(root, "js", "data.js"), "utf8");
@@ -66,6 +67,8 @@ export function coordinates(p) {
 function structured(p) {
   const url = abs(`places/${p.id}/`);
   const crumb = (position, name, item) => ({ "@type": "ListItem", position, name, item });
+  // One Country per country: "Egypt / Libya" is two, "Malaysia (Borneo)" is Malaysia.
+  const countries = countriesOf(p.country).map((name) => ({ "@type": "Country", name }));
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -77,7 +80,7 @@ function structured(p) {
         description: p.tagline,
         url,
         geo: { "@type": "GeoCoordinates", ...coordinates(p) },
-        containedInPlace: { "@type": "Country", name: p.country },
+        containedInPlace: countries.length === 1 ? countries[0] : countries,
       },
       {
         "@type": "BreadcrumbList",

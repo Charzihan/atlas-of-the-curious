@@ -171,6 +171,7 @@ test('place pages carry structured data that parses, matches the page and cannot
   assert.deepEqual(coordinates({ coordinates: '34.061° N, -4.979° E' }), { latitude: 34.061, longitude: -4.979 });
   assert.deepEqual(coordinates({ coordinates: '19.917° S, 67.846° W' }), { latitude: -19.917, longitude: -67.846 });
   let count = 0;
+  const within = new Map();
   for (const [file, html] of generated) {
     const id = file.match(/^places\/([^/]+)\/index\.html$/)?.[1];
     const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
@@ -183,8 +184,20 @@ test('place pages carry structured data that parses, matches the page and cannot
     assert.ok(html.includes(`<h1>${place.name.replace(/&/g, '&amp;').replace(/'/g, '&#39;')}</h1>`), file);
     assert.ok(Math.abs(place.geo.latitude) <= 90 && Math.abs(place.geo.longitude) <= 180);
     assert.deepEqual(crumbs.itemListElement.map(item => item.item), [site.url, `${site.url}places/`, place.url]);
+    // Each Country is one country by its plain name, never the display string.
+    within.set(id, [place.containedInPlace].flat().map(country => country.name));
+    for (const country of [place.containedInPlace].flat()) {
+      assert.equal(country['@type'], 'Country');
+      assert.match(country.name, /^[^/()]+$/, file);
+    }
   }
   assert.equal(count, 40);
+  assert.deepEqual(within.get('libyan-glass-desert'), ['Egypt', 'Libya']);
+  assert.deepEqual(within.get('danum-valley'), ['Malaysia']);
+  // The validator counts countries with the same reading (as does countryCount in js/app.js).
+  const { countriesOf } = await import('../../scripts/validate-data.mjs');
+  assert.deepEqual(countriesOf('Poland / Belarus'), ['Poland', 'Belarus']);
+  assert.deepEqual(countriesOf('Malaysia (Borneo)'), ['Malaysia']);
   // Still no executable inline script anywhere.
   for (const [file, html] of generated) assert.doesNotMatch(html, /<script(?![^>]*\b(?:src=|type="application\/ld\+json"))/, file);
 });

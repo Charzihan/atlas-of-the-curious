@@ -123,6 +123,13 @@ const COUNT_PHRASES = [
 const COUNT_WORDS = ["thirty-eight", "thirty-nine", "forty", "forty-one", "forty-two",
   "forty-three", "forty-four", "forty-five", "forty-six", "forty-seven", "forty-eight",
   "forty-nine", "fifty"];
+// The countries a place's `country` field names. The field is display text: it
+// can name two ("Poland / Belarus") or carry a note ("Malaysia (Borneo)").
+// Same reading as countryCount() in js/app.js, which writes the hero line.
+export function countriesOf(country) {
+  return String(country || "").replace(/\s*\([^)]*\)/g, "").split(/\s*\/\s*/).map((c) => c.trim()).filter(Boolean);
+}
+
 export function validateStatedCounts(html, count) {
   const errors = [];
   for (const re of COUNT_PHRASES) {
@@ -194,7 +201,7 @@ function main() {
   // Distribution sanity (informational)
   const byCat = new Map();
   for (const p of places) byCat.set(p.category, (byCat.get(p.category) || 0) + 1);
-  const countries = new Set(places.map((p) => p.country));
+  const countries = new Set(places.flatMap((p) => countriesOf(p.country)));
 
   // Phase 4: how many writing systems the atlas now carries, and how many of
   // the names run right to left.
