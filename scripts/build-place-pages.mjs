@@ -6,6 +6,8 @@
      globe) and to its neighbours in the dataset.
    - places/index.html, the plain list of all of them by category: what a
      crawler, a reader without scripts, or someone trimming a URL lands on.
+   - credits/index.html, the data attribution and licences (the page itself
+     is in scripts/build-credits.mjs).
    - sitemap.xml, the absolute addresses of all of the above.
 
    The content is written into the HTML at BUILD time from js/data.js — there is
@@ -22,6 +24,7 @@ import { fileURLToPath } from "node:url";
 // has no strong RTL run to read levels from.
 import { dirForLang } from "../js/text.js";
 import { root, site, abs, esc, head, foot } from "./page-shell.mjs";
+import { creditsPage } from "./build-credits.mjs";
 
 function load() {
   const src = readFileSync(path.join(root, "js", "data.js"), "utf8");
@@ -88,7 +91,7 @@ ${head({ title, description: describe(p), path: `places/${p.id}/`, type: "articl
       <a href="../">All ${count} places</a>
       <a href="../${esc(next.id)}/">${esc(next.name)} <span aria-hidden="true">&#8594;</span></a>
     </nav>
-    ${foot()}
+    ${foot(`places/${p.id}/`)}
   </div>
 </body>
 </html>
@@ -122,7 +125,7 @@ ${head({ title: `All ${count} places — ${site.name}`, path: "places/", script:
     <p class="kicker">The index</p>
     <h1>All ${count} places</h1>
     <p class="tagline">Every field note as a plain page, for reading, linking and printing.</p>${sections}
-    ${foot()}
+    ${foot("places/")}
   </div>
 </body>
 </html>
@@ -132,7 +135,7 @@ ${head({ title: `All ${count} places — ${site.name}`, path: "places/", script:
 // The absolute address of every page meant to be found. No lastmod or
 // priority: nothing here knows them, and an invented value is worse than none.
 function sitemapFor(data) {
-  const urls = ["", "places/", ...data.places.map((p) => `places/${p.id}/`)];
+  const urls = ["", "places/", ...data.places.map((p) => `places/${p.id}/`), "credits/"];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((url) => `  <url><loc>${esc(abs(url))}</loc></url>`).join("\n")}
@@ -148,6 +151,7 @@ export function build(data = load()) {
     files.set(`places/${p.id}/index.html`, pageFor(p, byId.get(p.category), data.places[(i + n - 1) % n], data.places[(i + 1) % n], n));
   });
   files.set("places/index.html", hubFor(data));
+  files.set("credits/index.html", creditsPage());
   files.set("sitemap.xml", sitemapFor(data));
   return files;
 }
@@ -161,7 +165,7 @@ function main() {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text, "utf8");
   }
-  console.log(`wrote ${files.size} files: ${files.size - 2} place pages, places/index.html and sitemap.xml`);
+  console.log(`wrote ${files.size} files: ${files.size - 3} place pages, places/index.html, credits/index.html and sitemap.xml`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

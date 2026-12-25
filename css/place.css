@@ -169,3 +169,21 @@ h2.badge { font-weight: normal; margin: 34px 0 4px; }
   text-transform: uppercase; letter-spacing: 0.08em;
 }
 .index .line { display: block; margin-left: 1.7rem; color: var(--ink-dim); font-size: 0.95rem; }
+
+/* credits/index.html: headed sections of running text, lists and one licence. */
+.prose h2 {
+  font-family: Verdana, Geneva, sans-serif; font-weight: normal;
+  font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--gold); margin: 34px 0 10px;
+}
+.prose p { margin: 0 0 14px; }
+.prose ul { margin: 0 0 14px; padding-left: 1.2em; color: var(--ink-dim); font-size: 0.95rem; }
+.prose li { margin-bottom: 6px; }
+.licence {
+  margin: 0; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--ink-dim);
+  font-family: "Courier New", monospace; font-size: 0.78rem; line-height: 1.5;
+  white-space: pre-wrap;
+}

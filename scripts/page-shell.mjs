@@ -66,11 +66,13 @@ export function head({ title, description, path, type = "website", script = "" }
 </head>`;
 }
 
-// The closing lines of every generated page.
-export function foot() {
+// The closing lines of every generated page; `path` as for head(). The
+// credits page does not link to itself.
+export function foot(path) {
+  const credits = path === "credits/" ? "" : ` <a href="${up(path)}credits/">Credits and licences</a>.`;
   return `<p class="foot">
       <span class="brand">&#10038;</span> ${esc(site.name)} &mdash; a static, dependency-free site. No cookies, no trackers, no external requests.
       <br>
-      <span class="note">Coordinates approximate. Pack water, sunscreen, and humility.</span>
+      <span class="note">Coordinates approximate. Pack water, sunscreen, and humility.${credits}</span>
     </p>`;
 }

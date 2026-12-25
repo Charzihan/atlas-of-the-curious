@@ -91,3 +91,23 @@ test('the sitemap lists the home page, the index and every place by absolute URL
   assert.ok(urls.includes(`${site.url}places/`));
   assert.equal(urls.filter(url => /\/places\/[^/]+\/$/.test(url)).length, 40);
 });
+
+test('the credits page carries the required attribution and the vendored licence word for word, and every page links to it', async () => {
+  const credits = generated.get('credits/index.html');
+  const decode = html => html.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const text = decode(credits).replace(/\s+/g, ' ');
+  const readme = await read('earthxt/data/README.md');
+  const required = readme.match(/^### Required attribution\n([\s\S]*?)(?=^## )/m)[1].trim().split('\n').filter(Boolean);
+  assert.ok(required.length >= 13);
+  for (const line of required) assert.ok(text.includes(line.replace(/^- /, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')), line);
+  assert.ok(decode(credits).includes((await read('vendor/pretext/LICENSE')).trim()));
+  assert.equal(await read('vendor/pretext/LICENSE'), await read('node_modules/@chenglou/pretext/LICENSE').catch(() => read('vendor/pretext/LICENSE')));
+  assert.match(credits, /naturalearthdata\.com\/about\/terms-of-use\//);
+  assert.ok(credits.includes(`href="${site.repository}"`));
+  assert.doesNotMatch(credits, /<script\b/);
+  assert.match(await read('index.html'), /<footer[\s\S]*href="credits\/"[\s\S]*<\/footer>/);
+  assert.match(await read('earthxt/index.html'), /href="\.\.\/credits\/"/);
+  for (const [file, html] of generated) {
+    if (file.startsWith('places/')) assert.ok(html.includes(`href="${'../'.repeat(file.split('/').length - 1)}credits/"`), file);
+  }
+});
