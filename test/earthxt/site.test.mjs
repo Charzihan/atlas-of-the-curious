@@ -188,3 +188,25 @@ test('place pages carry structured data that parses, matches the page and cannot
   // Still no executable inline script anywhere.
   for (const [file, html] of generated) assert.doesNotMatch(html, /<script(?![^>]*\b(?:src=|type="application\/ld\+json"))/, file);
 });
+
+test('the head of index.html preloads exactly what its stylesheet and module scripts pull in', async () => {
+  const { staticClosure } = await import('../../scripts/build-sw.mjs');
+  const html = await read('index.html');
+  const hrefs = rel => [...html.matchAll(new RegExp(`<link rel="${rel}" href="([^"]+)"`, 'g'))].map(match => match[1]);
+  const scripts = new Set([...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]));
+  // Follow the graph from the page without its hints, or they would vouch for themselves.
+  const { mkdtemp, cp, writeFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const copy = await mkdtemp(join(tmpdir(), 'atlas-head-'));
+  try {
+    for (const dir of ['css', 'js', 'vendor']) await cp(new URL(dir, root), join(copy, dir), { recursive: true });
+    await writeFile(join(copy, 'index.html'), html.replace(/<link rel="(?:modulepreload|preload)"[^>]*>/g, ''));
+    const closure = [...staticClosure(copy, 'index.html')];
+    assert.deepEqual(hrefs('modulepreload').sort(), closure.filter(file => file.endsWith('.js') && !scripts.has(file)).sort());
+    assert.deepEqual(hrefs('preload').sort(), closure.filter(file => file.endsWith('.css') && !hrefs('stylesheet').includes(file)).sort());
+  } finally {
+    await rm(copy, { recursive: true, force: true });
+  }
+  assert.ok(html.indexOf('rel="preload"') < html.indexOf('rel="stylesheet"'));
+});

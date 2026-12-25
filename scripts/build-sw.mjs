@@ -63,7 +63,8 @@ function references(file, text) {
       if (url) found.push(url[1]);
     }
   } else if (file.endsWith(".js")) {
-    for (const match of text.matchAll(/^\s*(?:import|export)\b[^'"\n]*?\bfrom\s*['"](\.[^'"]+)['"]/gm)) found.push(match[1]);
+    // The bindings of an import may run over several lines.
+    for (const match of text.matchAll(/^\s*(?:import|export)\b[^'";]*?\bfrom\s*['"](\.[^'"]+)['"]/gm)) found.push(match[1]);
     for (const match of text.matchAll(/^\s*import\s*['"](\.[^'"]+)['"]/gm)) found.push(match[1]);
   } else if (file.endsWith(".css")) {
     for (const match of text.matchAll(/@import\s+(?:url\(\s*)?['"]?([^'")\s;]+)/g)) found.push(match[1]);

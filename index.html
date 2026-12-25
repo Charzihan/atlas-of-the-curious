@@ -31,7 +31,35 @@
   <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <!-- css/style.css @imports these three, which the browser would only learn
+       after style.css has arrived: start them with it. -->
+  <link rel="preload" href="css/fonts.css" as="style">
+  <link rel="preload" href="css/tokens.css" as="style">
+  <link rel="preload" href="css/globe.css" as="style">
   <link rel="stylesheet" href="css/style.css">
+  <!-- Every module the scripts below import statically, up to five levels
+       down, so they are fetched together instead of level by level. The list
+       must equal the import graph: test/earthxt/site.test.mjs compares them. -->
+  <link rel="modulepreload" href="js/category-colors.js">
+  <link rel="modulepreload" href="js/clouds.js">
+  <link rel="modulepreload" href="js/currents.js">
+  <link rel="modulepreload" href="js/gesture-hint.js">
+  <link rel="modulepreload" href="js/hover-card.js">
+  <link rel="modulepreload" href="js/justify.js">
+  <link rel="modulepreload" href="js/labels.js">
+  <link rel="modulepreload" href="js/map-art.js">
+  <link rel="modulepreload" href="js/nearest-target.js">
+  <link rel="modulepreload" href="js/notebook.js">
+  <link rel="modulepreload" href="js/sea.js">
+  <link rel="modulepreload" href="js/text-route.js">
+  <link rel="modulepreload" href="vendor/pretext/analysis.js">
+  <link rel="modulepreload" href="vendor/pretext/bidi.js">
+  <link rel="modulepreload" href="vendor/pretext/generated/bidi-data.js">
+  <link rel="modulepreload" href="vendor/pretext/layout.js">
+  <link rel="modulepreload" href="vendor/pretext/line-break.js">
+  <link rel="modulepreload" href="vendor/pretext/line-text.js">
+  <link rel="modulepreload" href="vendor/pretext/measurement.js">
+  <link rel="modulepreload" href="vendor/pretext/rich-inline.js">
   <script src="js/data.js" defer></script>
   <script src="js/landmap.js" defer></script>
   <!-- Deferred classic scripts and module scripts run in document order, so
