@@ -354,7 +354,11 @@ function boot(win, doc) {
     if (page.accessible) {
       const a = doc.createElement("p");
       a.className = "visually-hidden";
-      const parts = [page.place.name, page.place.story];
+      // The heading lines above the story are painted spans hidden from
+      // assistive technology, so the prose carries them too.
+      const place = page.place;
+      const native = place.nativeName && place.nativeName !== place.name ? place.nativeName + "." : "";
+      const parts = [place.name + ".", native, place.country + ", " + place.region + ".", place.tagline, place.story].filter(Boolean);
       if (page.place.fact) parts.push("Field note. " + page.place.fact);
       if (page.accessible.note) parts.push("Your note. " + page.accessible.note);
       a.textContent = parts.join(" ");

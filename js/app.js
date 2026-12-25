@@ -1497,7 +1497,14 @@
     var finish = function (full) {
       var original = "Copy link";
       btn.textContent = "Link copied ✓";
-      setTimeout(function () { btn.textContent = original; }, 1500);
+      // The swap of a focused button's text is not announced; the dialog's
+      // status line says it.
+      var said = $("dialog-status");
+      if (said) said.textContent = "Link copied";
+      setTimeout(function () {
+        btn.textContent = original;
+        if (said) said.textContent = "";
+      }, 1500);
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(full).catch(function () { prompt("Copy this link:", full); });
       } else {
