@@ -384,6 +384,36 @@ function setActive(next) {
   if (!active) { placeLayer?.hide(); pointers.clear(); }
   seenChanged();
 }
+/** The atlas's globe without its map data: one calm sentence, a way to try
+ * again and the way back to the flat map. Resolves with the geography once a
+ * retry succeeds; the cause goes to the console, not into the sentence. */
+function retryGeography(error) {
+  console.warn('The globe geography did not load:', error);
+  const notice = $('data-error'), retry = document.createElement('button'), flat = document.createElement('a');
+  retry.type = 'button';
+  retry.className = 'map-btn';
+  retry.textContent = 'Try again';
+  flat.href = '#/';
+  flat.textContent = 'flat map';
+  notice.replaceChildren('The globe’s map data could not load. ', retry, ' or go back to the ', flat, '.');
+  $('loading').hidden = true;
+  notice.hidden = false;
+  return new Promise(resolve => retry.addEventListener('click', async () => {
+    retry.disabled = true;
+    retry.textContent = 'Trying again…';
+    try {
+      const loaded = await loadGeography();
+      if (document.activeElement === retry) $('globe').focus({ preventScroll: true });
+      notice.hidden = true;
+      notice.replaceChildren();
+      resolve(loaded);
+    } catch (again) {
+      console.warn('The globe geography did not load:', again);
+      retry.disabled = false;
+      retry.textContent = 'Try again';
+    }
+  }));
+}
 /**
  * Start the globe in the current document. The globe page calls it on load;
  * the atlas calls it when its globe view first opens, passing `embedded`:
@@ -507,10 +537,16 @@ async function main({ embedded = false } = {}) {
   observer.observe($('globe-stage'));
   try { geography = await loadGeography(); }
   catch (error) {
-    setSource('synthetic');
-    if ($('source-earth')) $('source-earth').disabled = true;
-    $('data-error').textContent = `${error.message} Showing synthetic geography. Reload to retry loading Earth.`;
-    $('data-error').hidden = false;
+    // An atlas of real places never shows an invented planet: it waits, with
+    // a plain notice, until the map data loads. The globe page (a bench) keeps
+    // its synthetic source and says so.
+    if (embedded) geography = await retryGeography(error);
+    else {
+      setSource('synthetic');
+      if ($('source-earth')) $('source-earth').disabled = true;
+      $('data-error').textContent = `${error.message} Showing synthetic geography. Reload to retry loading Earth.`;
+      $('data-error').hidden = false;
+    }
   }
   renderer.prepareLabels(geography ? geography.labels() : syntheticGeography.labels());
   const stageSize = $('globe-stage').getBoundingClientRect();

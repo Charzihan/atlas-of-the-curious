@@ -231,8 +231,47 @@ try {
     assert.ok(shimmer.frames >= 1 && shimmer.frames <= 4 && shimmer.requests <= 6, `a resting globe shimmers at its own pace: ${JSON.stringify(shimmer)}`);
     await context.close();
   }
+  // Without its map data the atlas's globe shows no invented planet: a plain
+  // notice, a retry that works, and the way back to the flat map.
+  {
+    // No service worker here: once active it would answer the retry from its
+    // cache, past the failing route.
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    let failing = true;
+    await page.route('**/earthxt/data/world.bin', route => failing ? route.fulfill({ status: 503, body: '' }) : route.continue());
+    await page.goto(`${server.origin}/#/globe`);
+    const notice = page.locator('#data-error');
+    await notice.waitFor({ state: 'visible' });
+    assert.equal((await notice.innerText()).replace(/\s+/g, ' ').trim(), 'The globe’s map data could not load. Try again or go back to the flat map.');
+    assert.ok(await page.locator('#loading').isHidden());
+    assert.equal(await page.evaluate(() => window.EARTHXT_DEBUG), undefined, 'nothing is drawn without real geography');
+    assert.equal(await page.evaluate(() => {
+      const canvas = document.getElementById('globe');
+      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(value => value);
+    }), false, 'the canvas stays empty');
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await page.waitForFunction(() => !document.querySelector('#data-error button').disabled);
+    assert.ok(await notice.isVisible(), 'a failed retry keeps the notice');
+    failing = false;
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await page.waitForFunction(() => window.EARTHXT_DEBUG?.snapshot().visibleGlyphs > 500);
+    assert.ok(await notice.isHidden());
+    const loaded = await page.evaluate(() => EARTHXT_DEBUG.snapshot());
+    assert.equal(loaded.source, 'earth');
+    assert.equal(loaded.countryCount, 242);
+    assert.ok(loaded.visibleMarkers > 0);
+    // The other way out: the notice's link returns to the flat map.
+    failing = true;
+    await page.reload();
+    await notice.waitFor({ state: 'visible' });
+    await notice.getByRole('link', { name: 'flat map' }).click();
+    await page.waitForFunction(() => document.getElementById('text-atlas').dataset.view === 'flat');
+    await context.close();
+  }
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, dialog and marker links, old-URL redirect, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
+  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, dialog and marker links, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
 } catch (error) {
   console.error(`Globe navigation smoke failed: ${error.message}`);
   process.exitCode = 1;
