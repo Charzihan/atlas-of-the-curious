@@ -31,11 +31,20 @@ const MIME = {
   ".md": "text/plain; charset=utf-8",
 };
 
+// A missing path gets the site's own 404.html, as on GitHub Pages. That page
+// resolves its links from the public project path (site.json), so it only
+// looks right when the server is mounted there.
+async function notFound(res) {
+  const body = await readFile(resolve(root, "404.html")).catch(() => "Not found");
+  res.writeHead(404, { "Content-Type": typeof body === "string" ? MIME[".txt"] : MIME[".html"], "Cache-Control": "no-cache" });
+  res.end(body);
+}
+
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     let pathname = decodeURIComponent(url.pathname);
-    if (!pathname.startsWith(mount)) { res.writeHead(404); return res.end("Not found"); }
+    if (!pathname.startsWith(mount)) return notFound(res);
     pathname = "/" + pathname.slice(mount.length);
     if (pathname.endsWith("/")) pathname += "index.html";
     const filePath = resolve(root, normalize("." + pathname));
@@ -49,7 +58,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(301, { Location: url.pathname + "/" + url.search });
       return res.end();
     }
-    if (!st) { res.writeHead(404); return res.end("Not found"); }
+    if (!st) return notFound(res);
     const body = await readFile(filePath);
     res.writeHead(200, {
       "Content-Type": MIME[extname(filePath).toLowerCase()] || "application/octet-stream",

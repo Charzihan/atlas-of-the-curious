@@ -9,6 +9,7 @@
    - credits/index.html, the data attribution and licences (the page itself
      is in scripts/build-credits.mjs).
    - sitemap.xml, the absolute addresses of all of the above.
+   - 404.html, which GitHub Pages serves for any missing path of the project.
 
    The content is written into the HTML at BUILD time from js/data.js — there is
    no runtime interpolation, so the strict CSP on these pages stays intact.
@@ -143,6 +144,28 @@ ${urls.map((url) => `  <url><loc>${esc(abs(url))}</loc></url>`).join("\n")}
 `;
 }
 
+// 404.html. The host answers with it at the address that was asked for, so
+// its links are written from the root and resolved by the <base> in its head.
+function lostPage(data) {
+  return `<!DOCTYPE html>
+<html lang="en">
+${head({ title: `Off the map — ${site.name}`, description: "Nothing is charted at this address.", anywhere: true })}
+<body>
+  <div class="wrap">
+    <p class="kicker">404 &middot; Not found</p>
+    <h1>Off the map</h1>
+    <p class="tagline">Nothing is charted at this address. It may be mistyped, or the page may have moved.</p>
+    <div class="actions">
+      <a class="btn" href="./">Open the atlas</a>
+      <a class="btn" href="places/">All ${data.places.length} places</a>
+    </div>
+    ${foot()}
+  </div>
+</body>
+</html>
+`;
+}
+
 // Every generated file, by its path below the repository root.
 export function build(data = load()) {
   const byId = new Map(data.categories.map((c) => [c.id, c]));
@@ -153,6 +176,7 @@ export function build(data = load()) {
   files.set("places/index.html", hubFor(data));
   files.set("credits/index.html", creditsPage());
   files.set("sitemap.xml", sitemapFor(data));
+  files.set("404.html", lostPage(data));
   return files;
 }
 
@@ -165,7 +189,7 @@ function main() {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text, "utf8");
   }
-  console.log(`wrote ${files.size} files: ${files.size - 3} place pages, places/index.html, credits/index.html and sitemap.xml`);
+  console.log(`wrote ${files.size} files: ${files.size - 4} place pages, places/index.html, credits/index.html, sitemap.xml and 404.html`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

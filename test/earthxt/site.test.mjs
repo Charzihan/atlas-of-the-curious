@@ -111,3 +111,22 @@ test('the credits page carries the required attribution and the vendored licence
     if (file.startsWith('places/')) assert.ok(html.includes(`href="${'../'.repeat(file.split('/').length - 1)}credits/"`), file);
   }
 });
+
+test('every page ships the same meta CSP, without directives a meta element cannot deliver', async () => {
+  const { CSP } = await import('../../scripts/page-shell.mjs');
+  assert.doesNotMatch(CSP, /frame-ancestors|report-uri|report-to|sandbox/);
+  const policy = html => html.match(/<meta http-equiv="Content-Security-Policy"\s+content="([^"]+)">/)[1];
+  for (const file of ['index.html', 'earthxt/index.html']) assert.equal(policy(await read(file)), CSP, file);
+  for (const [file, html] of generated) if (file.endsWith('.html')) assert.equal(policy(html), CSP, file);
+});
+
+test('the 404 page resolves its links from the project path at any depth and stays out of the index', () => {
+  const html = generated.get('404.html');
+  const base = html.match(/<base href="([^"]+)">/);
+  assert.equal(base[1], new URL(site.url).pathname);
+  // The base precedes every element that carries a URL.
+  assert.ok(base.index < html.search(/<(?:link|script|a)\b/));
+  assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.doesNotMatch(html, /rel="canonical"|og:url|\.\.\//);
+  assert.ok(!generated.get('sitemap.xml').includes('404'));
+});
