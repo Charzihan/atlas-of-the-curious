@@ -67,7 +67,23 @@ try {
     await page.waitForFunction(() => EARTHXT_DEBUG.snapshot().lod === 2 && !document.getElementById('globe-place-card').hidden);
     assert.equal(await page.evaluate(() => document.getElementById('place-dialog').open), false);
     const state = await page.evaluate(() => EARTHXT_DEBUG.snapshot());
-    assert.ok(Math.abs(state.latitude + 19.917) < 0.001 && Math.abs(state.longitude + 67.846) < 0.001);
+    // The camera is on the place, give or take the lift that makes room for
+    // its card on a phone's small stage.
+    assert.ok(Math.abs(state.latitude + 19.917) < (viewport.width < 700 ? 6 : 0.001) && Math.abs(state.longitude + 67.846) < 0.001);
+    // The card never covers the ring it describes, and stays whole on the stage.
+    const cardFit = () => page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const card = rect('#globe-place-card'), ring = rect('.globe-marker[data-id="salar-de-uyuni"]'), stage = rect('#globe-stage'), link = rect('#globe-place-card .map-card-cta');
+      const x = ring.left + ring.width / 2, y = ring.top + ring.height / 2;
+      return { covered: x + 7 > card.left && x - 7 < card.right && y + 7 > card.top && y - 7 < card.bottom,
+        whole: card.left >= stage.left && card.right <= stage.right && card.top >= stage.top && card.bottom <= stage.bottom && link.bottom <= card.bottom };
+    });
+    await page.waitForFunction(() => {
+      const card = document.getElementById('globe-place-card').getBoundingClientRect(), ring = document.querySelector('.globe-marker[data-id="salar-de-uyuni"]').getBoundingClientRect();
+      const y = ring.top + ring.height / 2;
+      return y + 7 <= card.top || y - 7 >= card.bottom || ring.left + ring.width / 2 + 7 <= card.left || ring.left + ring.width / 2 - 7 >= card.right;
+    }).catch(() => {});
+    assert.deepEqual(await cardFit(), { covered: false, whole: true }, `the place card clears its ring at ${viewport.width}x${viewport.height}`);
     // A globe marker opens the same field note, over the globe.
     const marker = page.locator('.globe-marker[data-id="salar-de-uyuni"]');
     await marker.focus();
@@ -271,7 +287,7 @@ try {
     await context.close();
   }
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, dialog and marker links, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
+  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, dialog and marker links, place card clear of its ring, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
 } catch (error) {
   console.error(`Globe navigation smoke failed: ${error.message}`);
   process.exitCode = 1;

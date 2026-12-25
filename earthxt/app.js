@@ -432,6 +432,14 @@ async function main({ embedded = false } = {}) {
     readCategoryColors(document, window.ATLAS_DATA.categories), {
       standalone: document.documentElement.hasAttribute('data-standalone'), onInspect: () => setRotation(false),
       placeHref: embedded ? id => `#/place/${encodeURIComponent(id)}` : undefined,
+      // On a stage with no room for a place card clear of its ring (a phone's),
+      // the globe turns until the ring has risen `lift` pixels: near the
+      // centre of the view a pixel is (distance - 1) / focal radians.
+      onCrowded: lift => {
+        const degrees = lift * (state.distance - 1) / renderer.viewport.focal * 180 / Math.PI;
+        state.latitude = clamp(state.latitude - degrees, -89, 89);
+        invalidate();
+      },
       // Crowded rings merge at planet scale; a merged ring zooms to its places.
       onCluster: embedded ? members => {
         setRotation(false);

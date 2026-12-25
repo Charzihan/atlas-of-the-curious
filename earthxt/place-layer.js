@@ -6,6 +6,9 @@ import { createPlaceRouter, projectPlaces } from './places.js';
 import { categoryGlyph } from '../js/category-colors.js';
 
 const MAX_LEADER = 80;
+// The place card keeps this far from the stage's edge, and from its ring's
+// centre when it sits beside it or under/over it.
+const CARD_EDGE = 8, CARD_BESIDE = 18, CARD_ABOVE = 14;
 // Move a marker button, writing its style only when the position changed.
 function place(node, transform) {
   if (node.placedAt === transform) return;
@@ -15,13 +18,14 @@ function place(node, transform) {
 
 export class PlaceLayer {
   constructor(stage, layer, places, roles, colors, { standalone = false, onInspect = () => {},
-    placeHref = id => `../#/place/${encodeURIComponent(id)}`, onCluster = null } = {}) {
+    placeHref = id => `../#/place/${encodeURIComponent(id)}`, onCluster = null, onCrowded = null } = {}) {
     this.placeHref = placeHref;
     this.ringFont = roles['map-label'].font.replace(/[\d.]+px/, '8px');
     this.categoryLabels = new Map((globalThis.ATLAS_DATA?.categories || []).map(category => [category.id, category.label]));
     this.onCluster = onCluster;
     this.clusterByKey = new Map();
     this.onInspect = onInspect;
+    this.onCrowded = onCrowded;
     this.clustered = new Set();
     this.dimmed = new Set();
     const view = stage.ownerDocument?.defaultView;
@@ -157,9 +161,27 @@ export class PlaceLayer {
     this.parts.tag.textContent = fit.lines.join('\n');
     this.parts.cta.textContent = fit.cta;
     if (!this.standalone) this.parts.cta.href = this.placeHref(id);
+    // A stage too small to hold the whole card beside, under or over a ring
+    // at its centre (a phone's) gets the card without its tagline; the field
+    // note has it. Decided by stage size, so it holds from ring to ring.
+    this.parts.tag.hidden = false;
     this.card.hidden = false;
-    // One layout read on inspection/resize; moving frames only write position.
+    // Layout is read on inspection/resize only; moving frames write position.
     this.cardSize = { width: this.card.offsetWidth, height: this.card.offsetHeight };
+    const { width, height } = this.cardSize;
+    if (this.size && (height + 2 * CARD_EDGE > this.size.height
+      || (width + CARD_BESIDE + CARD_EDGE > this.size.width / 2 && height + CARD_ABOVE + CARD_EDGE > this.size.height / 2))) {
+      this.parts.tag.hidden = true;
+      this.cardSize = { width: this.card.offsetWidth, height: this.card.offsetHeight };
+    }
+    // Still no room clear of the ring: ask for the globe to be lifted until
+    // the card fits under it (the app turns the camera; the next frame's
+    // positionCard then finds the room).
+    const marker = this.markers.find(point => point.id === id && point.visible);
+    if (marker && this.size && this.onCrowded && !this.cardPlace(marker).clear) {
+      const lift = marker.y - (this.size.height - CARD_EDGE - this.cardSize.height - CARD_ABOVE);
+      if (lift > 0 && marker.y - lift >= 24) this.onCrowded(lift + 1);
+    }
     this.positionCard();
   }
   scheduleHide() {
@@ -182,16 +204,31 @@ export class PlaceLayer {
     this.activeId = null;
     this.card.hidden = true;
   }
+  /** Where the card goes for a ring: beside it (right, then left), else under
+   * or over it, wherever the whole card fits the stage clear of the ring.
+   * With no such place it takes the roomier of under and over, pushed back
+   * inside the stage; `clear` says whether the ring stays uncovered. */
+  cardPlace(marker) {
+    const { width, height } = this.cardSize, stage = this.size;
+    const maxX = stage.width - width - CARD_EDGE, maxY = stage.height - height - CARD_EDGE;
+    const clampX = x => Math.max(CARD_EDGE, Math.min(maxX, x)), clampY = y => Math.max(CARD_EDGE, Math.min(maxY, y));
+    const besideY = clampY(marker.y - height / 2), stackedX = clampX(marker.x - width / 2);
+    const right = marker.x + CARD_BESIDE, left = marker.x - CARD_BESIDE - width;
+    const under = marker.y + CARD_ABOVE, over = marker.y - CARD_ABOVE - height;
+    if (maxY >= CARD_EDGE && right <= maxX) return { side: 'right', x: right, y: besideY, clear: true };
+    if (maxY >= CARD_EDGE && left >= CARD_EDGE) return { side: 'left', x: left, y: besideY, clear: true };
+    if (maxX >= CARD_EDGE && under <= maxY) return { side: 'under', x: stackedX, y: under, clear: true };
+    if (maxX >= CARD_EDGE && over >= CARD_EDGE) return { side: 'over', x: stackedX, y: over, clear: true };
+    const below = stage.height - marker.y >= marker.y;
+    return { side: below ? 'under' : 'over', x: stackedX, y: clampY(below ? under : over), clear: false };
+  }
   positionCard() {
     if (!this.activeId || !this.cardSize || !this.size) return;
     const marker = this.markers.find(point => point.id === this.activeId && point.visible);
     if (!marker) { this.hide(); return; }
-    const { width, height } = this.cardSize;
-    const right = marker.x + 18 + width <= this.size.width - 8;
-    this.card.dataset.side = right ? 'right' : 'left';
-    const x = Math.max(8, Math.min(this.size.width - width - 8, right ? marker.x + 18 : marker.x - width - 18));
-    const y = Math.max(8, Math.min(this.size.height - height - 8, marker.y - height / 2));
-    this.card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    const spot = this.cardPlace(marker);
+    this.card.dataset.side = spot.side;
+    this.card.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
   }
   draw(ctx, camera, level, viewport, grid, blocked, enabled, earth) {
     projectPlaces(this.places, camera, viewport, grid, this.markers);
