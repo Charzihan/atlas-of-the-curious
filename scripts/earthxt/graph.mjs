@@ -6,6 +6,17 @@ import { readFile } from 'node:fs/promises';
 export const root = new URL('../../', import.meta.url);
 const origin = new URL('https://earthxt.invalid/');
 
+/** The globe page links to the atlas's credits page, its sibling in the
+ * repository. dist/ and the single file travel without that page, so in them
+ * the link goes to the public one (site.json holds the address). Fails if the
+ * link has gone, rather than shipping whatever replaced it unexamined. */
+export async function publicCredits(html) {
+  const { url } = JSON.parse(await readFile(new URL('site.json', root), 'utf8'));
+  const link = /<a href="\.\.\/credits\/">([^<]+)<\/a>/g;
+  if (!link.test(html)) throw new Error('The globe page has no ../credits/ link to point at the public credits page.');
+  return html.replace(link, (_, text) => `<a href="${new URL('credits/', url)}" target="_blank" rel="noreferrer">${text} ↗</a>`);
+}
+
 export function resolveReference(file, reference) {
   if (!reference.startsWith('./') && !reference.startsWith('../')) {
     throw new Error(`Expected a relative runtime path in ${file}: ${reference}`);

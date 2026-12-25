@@ -20,6 +20,14 @@ test('standalone HTML embeds executable code, styles, and matching CSP hashes', 
   assert.ok(!/<script[^>]+src=|<link[^>]+rel="stylesheet"/.test(html));
   assert.ok(!/^\s*(?:import|export)\s|\bimport\.meta/m.test(script));
   assert.ok(!html.includes('href="./"'), 'Home must not navigate out of the standalone file');
+  // The file travels alone: its credits link goes to the public page, and
+  // the licence of the library embedded in it is carried in the file.
+  assert.ok(!html.includes('../credits/'), 'no link to a credits page the file does not have beside it');
+  const site = JSON.parse(await readFile(new URL('../../site.json', import.meta.url), 'utf8'));
+  assert.ok(html.includes(`<a href="${site.url}credits/" target="_blank" rel="noreferrer">Full credits and licences ↗</a>`));
+  const licence = await readFile(new URL('../../vendor/pretext/LICENSE', import.meta.url), 'utf8');
+  assert.ok(html.includes(licence.trim()), 'the pretext licence text is embedded');
+  assert.ok(html.startsWith('<!doctype html>'));
   assert.match(html, /id="serif-toggle" type="checkbox" role="switch"/);
   assert.ok(html.includes('function paletteAsync('));
 });

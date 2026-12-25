@@ -4,7 +4,7 @@ import { readFile, access, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { root, runtimeGraph, runtimeReferences, resolveReference } from '../../scripts/earthxt/graph.mjs';
+import { root, runtimeGraph, runtimeReferences, resolveReference, publicCredits } from '../../scripts/earthxt/graph.mjs';
 import { inlineStyles } from '../../scripts/earthxt/standalone.mjs';
 import '../../scripts/earthxt/build.mjs';
 
@@ -19,7 +19,8 @@ test('static output contains the whole graph and resolves within dist at a neste
   const servedRoot = new URL('https://static.example/project/');
   let compressedBytes = 0;
   for (const [file, { bytes, references }] of graph) {
-    assert.deepEqual(builtGraph.get(file).bytes, bytes);
+    // Copied byte for byte, but for the page's one link out of the package.
+    assert.deepEqual(builtGraph.get(file).bytes, file === 'earthxt/index.html' ? Buffer.from(await publicCredits(bytes.toString('utf8'))) : bytes);
     compressedBytes += gzipSync(bytes).byteLength;
     for (const { reference, dependency } of references) {
       const resolved = new URL(reference, new URL(file, servedRoot));
@@ -35,6 +36,24 @@ test('static output contains the whole graph and resolves within dist at a neste
   // loader's fallback without being part of the graph.
   assert.ok(graph.has('earthxt/data/world.bin.pack') && !graph.has('earthxt/data/world.bin'));
   assert.deepEqual(await readFile(new URL('earthxt/data/world.bin', output)), await readFile(new URL('earthxt/data/world.bin', root)));
+});
+
+test('the packaged globe page links to nothing the package leaves behind', async () => {
+  const source = await readFile(new URL('earthxt/index.html', root), 'utf8');
+  const built = await readFile(new URL('earthxt/index.html', output), 'utf8');
+  const { url } = JSON.parse(await readFile(new URL('site.json', root), 'utf8'));
+  // In the repository the credits page is a sibling of the globe's directory.
+  assert.match(source, /<a href="\.\.\/credits\/">/);
+  await access(new URL('credits/index.html', root));
+  // dist/ carries the globe alone: there the link goes to the public page.
+  assert.ok(built.includes(`<a href="${url}credits/" target="_blank" rel="noreferrer">Full credits and licences ↗</a>`));
+  // Every other relative link is the way home to an atlas at the publish
+  // root (README: the globe-only build needs one there for navigation).
+  const relative = [...built.matchAll(/<a\b[^>]*\shref="([^"]*)"/g)].map(match => match[1]).filter(href => !/^(?:https?:|#)/.test(href));
+  assert.deepEqual([...new Set(relative)], ['../']);
+  await assert.rejects(publicCredits('<a href="../">Atlas</a>'), /credits/);
+  // The vendored library's licence travels with its code.
+  assert.deepEqual(await readFile(new URL('vendor/pretext/LICENSE', output)), await readFile(new URL('vendor/pretext/LICENSE', root)));
 });
 
 test('graph follows multiline imports, parent paths, data URLs, stylesheet links and CSS import chains', async () => {
