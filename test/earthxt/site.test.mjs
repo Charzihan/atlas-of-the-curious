@@ -130,3 +130,12 @@ test('the 404 page resolves its links from the project path at any depth and sta
   assert.doesNotMatch(html, /rel="canonical"|og:url|\.\.\//);
   assert.ok(!generated.get('sitemap.xml').includes('404'));
 });
+
+// Width and height from a PNG's IHDR chunk.
+const pngSize = bytes => [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+
+test('the social preview image is the size the meta tags declare and light enough for scrapers', async () => {
+  const bytes = await readFile(new URL('img/og-cover.png', root));
+  assert.deepEqual(pngSize(bytes), [1200, 630]);
+  assert.ok(bytes.length < 300_000, `${bytes.length} bytes`);
+});
