@@ -488,7 +488,8 @@ function boot(win, doc) {
     if (win.location.hash === hash) return;
     try {
       const u = new win.URL(win.location.href);
-      win.history.replaceState(null, "", u.pathname + u.search + hash);
+      // The entry keeps its state: js/app.js marks there how it was opened.
+      win.history.replaceState(win.history.state, "", u.pathname + u.search + hash);
       routeChanged();
     } catch (e) { /* file:// — the reader still works, the URL just lags */ }
   }
@@ -589,15 +590,20 @@ function boot(win, doc) {
     lastFocus = null;
     // Leaving the route is what closes the reader, so a close from inside
     // (Escape, the ✕) has to leave the route too: back to the view that is
-    // showing underneath, in the same history entry, so Back does not reopen
-    // the book and a reload keeps the globe.
+    // showing underneath, so Back does not reopen the book and a reload keeps
+    // the globe. js/app.js knows whether the book's entry was opened from
+    // this page and can be stepped back out of; without it the entry is
+    // rewritten in place.
     if (/^#\/read\//.test(win.location.hash || "")) {
       const atlas = doc.getElementById("text-atlas");
       const base = atlas && atlas.dataset.view === "globe" ? "#/globe" : "#/";
-      try {
-        win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + base);
-        routeChanged();
-      } catch (e) { win.location.hash = base; }
+      if (typeof win.ATLAS_LEAVE_NOTE === "function") win.ATLAS_LEAVE_NOTE(base);
+      else {
+        try {
+          win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + base);
+          routeChanged();
+        } catch (e) { win.location.hash = base; }
+      }
     }
   }
 

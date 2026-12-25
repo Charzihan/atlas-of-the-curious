@@ -220,6 +220,85 @@ await check("stepping to the next note moves the hash with it", async (expect) =
   return context;
 });
 
+// Counts Back presses until the page is left for the blank one before it.
+async function pressesToLeave(page, limit = 8) {
+  for (let n = 1; n <= limit; n++) {
+    await page.goBack({ waitUntil: "commit" }).catch(() => {});
+    await page.waitForTimeout(250);
+    if (page.url() === "about:blank") return n;
+  }
+  return Infinity;
+}
+
+await check("notes and the book, opened and closed, leave no Back press that does nothing", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
+  await page.goto("about:blank");
+  await page.goto(server.origin + "/#/", { waitUntil: "load" });
+  await page.waitForFunction(() => window.ATLAS_TEXT_READY === true && !!window.ATLAS_DIALOG && !!window.ATLAS_READER &&
+    !!document.querySelector(".map-marker"));
+  const before = await page.evaluate(() => history.length);
+  for (const place of DATA.places.slice(0, 3)) {
+    await page.evaluate((id) => { location.hash = "#/place/" + id; }, place.id);
+    await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+    await page.keyboard.press("ArrowRight"); // a note stepped to is closed the same way
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("place-dialog").open, null, { timeout: 5000 });
+    await page.waitForTimeout(200);
+  }
+  await page.click("#read-book-btn");
+  await page.waitForFunction(() => window.ATLAS_READER.isOpen(), null, { timeout: 5000 });
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.ATLAS_READER.isOpen(), null, { timeout: 5000 });
+  await page.waitForTimeout(200);
+  // Closing one note and opening the next in the same breath keeps the second.
+  const [a, b] = DATA.places;
+  await page.evaluate((id) => { location.hash = "#/place/" + id; }, a.id);
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  await page.evaluate((id) => {
+    document.getElementById("dialog-close").click();
+    location.hash = "#/place/" + id;
+  }, b.id);
+  await page.waitForTimeout(600);
+  const raced = await state(page);
+  expect(raced.dialog && raced.dialogId === b.id && raced.hash === `#/place/${b.id}`,
+    `a note opened straight after a close shows ${raced.dialogId} under ${raced.hash}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  const s = await state(page);
+  expect(s.hash === "#/" && !s.dialog && !s.reader, `after the last close the page is at ${s.hash}`);
+  expect(s.history <= before + 1, `history grew from ${before} to ${s.history} entries`);
+  const presses = await pressesToLeave(page);
+  expect(presses === 1, `it takes ${presses} Back presses to leave the page (1 expected)`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("Back with a note open closes it, and a note from a shared link closes in place", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  await page.goto("about:blank");
+  await page.goto(server.origin + "/#/", { waitUntil: "load" });
+  await page.waitForFunction(() => window.ATLAS_TEXT_READY === true && !!window.ATLAS_DIALOG && !!window.ATLAS_READER &&
+    !!document.querySelector(".map-marker"));
+  await page.evaluate((id) => { location.hash = "#/place/" + id; }, first.id);
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  await page.goBack();
+  await page.waitForFunction(() => !document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  expect(page.url().endsWith("/#/"), `Back from a note went to ${page.url()}`);
+  // A shared link has no entry of this page behind it: Escape must not step out.
+  await page.goto("about:blank");
+  await page.goto(server.origin + `/#/place/${first.id}`, { waitUntil: "load" });
+  await page.waitForFunction(() => document.getElementById("place-dialog")?.open, null, { timeout: 10000 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  expect(page.url().endsWith("/#/"), `closing a shared note went to ${page.url()}`);
+  return context;
+});
+
 await check("the Flat button leaves an address that matches the filter on screen", async (expect) => {
   // A search typed over the globe is kept by the entry the Flat button returns to.
   const a = await open("/#/");
