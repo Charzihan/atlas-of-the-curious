@@ -55,6 +55,8 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - name: Text overflow and line breaks
         run: node scripts/check-text.mjs --strict
+      - name: URL state and the full-screen layout
+        run: pnpm smoke:shell
       - name: Flat map and globe on one page
         run: pnpm smoke:nav
       - name: The globe
