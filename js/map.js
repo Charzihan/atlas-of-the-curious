@@ -1869,6 +1869,9 @@ import {
     if (note) { note.hidden = artResult.mode !== 'caption' && (m.action !== 'route' || artResult.complete); note.textContent = note.hidden ? '' : (artResult.text || artRequest.text); }
     const clear = $('map-art-clear');
     if (clear) clear.hidden = false;
+    // The status line and the route note sit in the legend's own box and
+    // push it down the map: the names it stood on are no longer under it.
+    queueVeil();
   }
   function requestArt() {
     if (!CHARW || !artRequest) return;
