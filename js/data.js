@@ -242,7 +242,7 @@
       category: "forest",
       symbol: "♣",
       tagline: "The 'Mistlands' — a temperate rainforest that drinks the sky.",
-      story: "On the western coast of Washington, ocean fog rolls in from the Pacific and the forest literally drinks it. The Hoh rainforest is one of the largest temperate rainforests in the US: 3,000-year-old Sitka spruce, mossy arches, and a green so deep it has its own word, 'Mistlands'. It gets about 3.5 metres of precipitation a year, nearly all of it as rain.",
+      story: "On the western coast of Washington, storms roll in from the Pacific and the forest wrings them out. The Hoh rainforest is one of the largest temperate rainforests in the US: 3,000-year-old Sitka spruce, mossy arches, and a green so deep it has its own word, 'Mistlands'. It gets about 3.5 metres of precipitation a year, nearly all of it as rain.",
       fact: "The Hoh River runs clear and cold even in winter because the forest’s dense canopy and cool soil keep it shaded; the water is one of the coldest freshwater systems on the US West Coast.",
       coordinates: "47.872° N, 124.013° W",
       bestTime: "Year-round; Jun–Sep is the driest, May the mistiest",
