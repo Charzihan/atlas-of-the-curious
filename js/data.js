@@ -80,7 +80,7 @@
       fact: "The caves’ colour shifts through the day with the sun’s angle; at dawn the walls glow pale blue, and by midday they turn deep emerald.",
       coordinates: "46.659° S, 72.628° W",
       bestTime: "Oct–Mar (Chilean summer), when light reaches deepest",
-      nearestCity: "Puerto Natales (≈ 110 km)"
+      nearestCity: "Puerto Río Tranquilo (≈ 5 km) / Coyhaique (≈ 130 km)"
     },
 
     // ---------- Coastal & Marine ----------
@@ -130,7 +130,7 @@
       fact: "The Blue Hole was the site of the 1960s 'Blue Hole' expedition led by Jacques Cousteau, which established its depth and mapped its interior.",
       coordinates: "28.572° N, 34.537° E",
       bestTime: "May–Sept, when visibility is best and the water is warm",
-      nearestCity: "Dahab (itself) / Sharm el-Sheikh (≈ 90 km)"
+      nearestCity: "Dahab (≈ 7 km) / Sharm el-Sheikh (≈ 75 km)"
     },
     {
       id: "yucatan-cenotes",
@@ -146,7 +146,7 @@
       fact: "There are an estimated 30,000+ cenotes on the peninsula, and they are the only water source for much of the region — the surface rivers simply sink into the ground.",
       coordinates: "20.500° N, 87.300° W",
       bestTime: "Nov–Mar (dry season), when the water is clearest",
-      nearestCity: "Valladolid or Merida (≈ 20–100 km)"
+      nearestCity: "Tulum (≈ 35 km) / Valladolid (≈ 95 km)"
     },
 
     // ---------- Deserts & Dunes ----------
@@ -230,7 +230,7 @@
       fact: "The Danum Valley Conservation Area was set aside in 1992 and has never been logged; it is one of the best-studied rainforest sites in Asia.",
       coordinates: "5.007° N, 117.830° E",
       bestTime: "Year-round (equatorial), though May–Oct is a touch drier",
-      nearestCity: "Sandakan, Sabah (≈ 1 hour by boat)"
+      nearestCity: "Lahad Datu (≈ 80 km by road)"
     },
     {
       id: "hoh-rainforest",
@@ -246,7 +246,7 @@
       fact: "The Hoh River runs clear and cold even in winter because the forest’s dense canopy and cool soil keep it shaded; the water is one of the coldest freshwater systems on the US West Coast.",
       coordinates: "47.872° N, 124.013° W",
       bestTime: "Year-round; Jun–Sept is the driest, May the mistiest",
-      nearestCity: "Port Angeles, WA (≈ 40 km)"
+      nearestCity: "Forks (≈ 30 km) / Port Angeles (≈ 50 km)"
     },
     {
       id: "yasuni",
@@ -262,7 +262,7 @@
       fact: "Yasuní is also home to at least four isolated indigenous groups who have had no outside contact — their territory is legally protected so they can remain so.",
       coordinates: "1.083° S, 75.917° W",
       bestTime: "Dry season (Dec–May), though it is a true rainforest year-round",
-      nearestCity: "Puyo or Quito (≈ 200–350 km)"
+      nearestCity: "Coca (≈ 140 km) / Quito (≈ 300 km)"
     },
     {
       id: "baobab-avenue",
@@ -278,7 +278,7 @@
       fact: "Baobabs store up to 120,000 litres of water in their trunks — enough to survive years of drought, and enough to water a village.",
       coordinates: "20.250° S, 44.419° E",
       bestTime: "May–Oct (dry season), for the clearest light and sunsets",
-      nearestCity: "Morondava (≈ 35 km)"
+      nearestCity: "Morondava (≈ 15 km)"
     },
 
     // ---------- Glaciers & Ice ----------
@@ -296,7 +296,7 @@
       fact: "The glacier is about 30 kilometres long and 5 kilometres wide; the ice is up to 200 metres thick, and the blue you see is from the ice itself, not the sky.",
       coordinates: "50.493° S, 73.136° W",
       bestTime: "Dec–Mar (Patagonian summer) — calving is most dramatic then",
-      nearestCity: "El Calafate (≈ 100 km)"
+      nearestCity: "El Calafate (≈ 65 km)"
     },
     {
       id: "jokulsarlon",
@@ -312,7 +312,7 @@
       fact: "The lagoon was created in 1934 when a glacier dammed a river; it has since grown to over 18 square kilometres and is still expanding.",
       coordinates: "64.075° N, 16.236° W",
       bestTime: "Year-round; aurora Sep–Mar",
-      nearestCity: "Vík (≈ 50 km) / Reykjavík (≈ 250 km)"
+      nearestCity: "Höfn (≈ 55 km) / Reykjavík (≈ 280 km)"
     },
     {
       id: "vatnajokull-blue-ice",
@@ -328,7 +328,7 @@
       fact: "The ice in Vatnajökull is up to 9,000 years old at its core; the blue caves only form in the newer, more compressed surface layers.",
       coordinates: "64.400° N, 16.900° W",
       bestTime: "Mar–May, when the winter caves are safest",
-      nearestCity: "Vík (≈ 50 km)"
+      nearestCity: "Höfn (≈ 85 km)"
     },
     {
       id: "baltoro-glacier",
@@ -394,7 +394,7 @@
       fact: "Petra’s water system, carved into the rock, could supply water to up to 30,000 people — a remarkable engineering feat for a city in the desert.",
       coordinates: "30.328° N, 35.444° E",
       bestTime: "Mar–May and Oct–Nov, for mild daytime heat",
-      nearestCity: "Wadi Musa (≈ 25 km)"
+      nearestCity: "Wadi Musa (≈ 4 km)"
     },
     {
       id: "tikal",
@@ -410,7 +410,7 @@
       fact: "The Maya at Tikal played a form of ball game in a stadium that could hold thousands of spectators; the game may have had religious significance, and some players were sacrificed after important matches.",
       coordinates: "17.222° N, 89.623° W",
       bestTime: "Nov–Apr (dry season), when the canopy is clear",
-      nearestCity: "Flores (≈ 90 km)"
+      nearestCity: "Flores (≈ 65 km by road)"
     },
 
     // ---------- Urban Oddities ----------
@@ -542,7 +542,7 @@
       fact: "The name Lofoten literally means 'the place of the herring'; the warm North Atlantic Current keeps the waters ice-free, which is why the islands are far milder than other places at the same latitude.",
       coordinates: "68.150° N, 13.604° E",
       bestTime: "September–March for the northern lights; June for the midnight sun",
-      nearestCity: "Å (≈ 20 km) / Svolvær (≈ 45 km)"
+      nearestCity: "Leknes (≈ 1 km) / Svolvær (≈ 40 km)"
     },
     {
       id: "sossusvase",
@@ -558,7 +558,7 @@
       fact: "Deadvlei's 'dead' trees have stood upright for hundreds of years because the dry, sealed environment stops them rotting; the dunes here among the highest on the planet.",
       coordinates: "24.733° S, 15.343° E",
       bestTime: "April–May and September–October, when it is warm enough to hike and the air is clear",
-      nearestCity: "Walvis Bay (≈ 45 km, by 4×4)"
+      nearestCity: "Sesriem (≈ 60 km by road)"
     },
     {
       id: "atacama",
@@ -574,7 +574,7 @@
       fact: "Parts of the Atacama are so dry that NASA has used them to test and build Mars-landing hardware, because the chemistry and climate best resemble the Martian surface.",
       coordinates: "23.860° S, 69.130° W",
       bestTime: "April–November (the dry season); clear nights year-round for stargazing",
-      nearestCity: "Calama (≈ 60 km)"
+      nearestCity: "Antofagasta (≈ 130 km) / Calama (≈ 160 km)"
     },
     {
       id: "bialowieza",
@@ -590,7 +590,7 @@
       fact: "The forest's primeval stands are a UNESCO World Heritage Site; it is home to the last wild European bison and to one of the largest colonies of white storks in Europe.",
       coordinates: "52.750° N, 23.850° E",
       bestTime: "May–June and September, when the light is warm and the animals are most active",
-      nearestCity: "Białystok (≈ 100 km)"
+      nearestCity: "Białystok (≈ 60 km)"
     },
     {
       id: "kakadu",
@@ -606,7 +606,7 @@
       fact: "Kakadu's rock art includes the distinctive 'X-ray' painting style and some of the oldest known depictions of now-extinct animals; the park is a UNESCO World Heritage Site.",
       coordinates: "12.833° S, 132.375° E",
       bestTime: "May–October (the dry season), when tracks are passable and the waterfalls still run",
-      nearestCity: "Katherine (≈ 160 km) / Darwin (≈ 300 km)"
+      nearestCity: "Jabiru (≈ 55 km) / Darwin (≈ 170 km)"
     },
     {
       id: "aletsch",
@@ -622,7 +622,7 @@
       fact: "The Aletsch is up to 900 metres thick at its centre and has been measured since 1893; it feeds the Rhône River and is one of the classic high-Alpine trekking routes.",
       coordinates: "46.550° N, 8.050° E",
       bestTime: "July–September for trekking; winter for the snow and the ski area",
-      nearestCity: "Zermatt (≈ 15 km)"
+      nearestCity: "Fiesch (≈ 20 km) / Brig (≈ 25 km)"
     },
     {
       id: "sigiriya",
@@ -638,7 +638,7 @@
       fact: "The frescoes of Sigiriya, dating from around the 5th century, are among the earliest and best-preserved examples of secular courtly painting in the Indian Ocean world; the site is a UNESCO World Heritage Site.",
       coordinates: "7.955° N, 80.760° E",
       bestTime: "November–March, the dry season, for clear views and a cooler climb",
-      nearestCity: "Dambulla (≈ 5 km) / Anuradhapura (≈ 40 km)"
+      nearestCity: "Dambulla (≈ 15 km) / Anuradhapura (≈ 55 km)"
     },
     {
       id: "borobudur",
