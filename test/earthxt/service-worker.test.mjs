@@ -307,6 +307,8 @@ test('offline navigations get their own page or a redirect to one that works, at
     for (const [path, expected] of [
       ['', { url: base }], ['earthxt/', { url: `${base}earthxt/` }], ['earthxt/?bench', { url: `${base}earthxt/` }],
       ['earthxt/somewhere', { url: `${base}earthxt/` }],
+      // Deeper, its relative assets would not load: sent up to the page itself.
+      ['earthxt/some/where', { redirect: `${base}earthxt/`, url: undefined }], ['earthxt/some/', { redirect: `${base}earthxt/`, url: undefined }],
       ['places/angkor-wat/', { url: `${base}places/angkor-wat/` }], ['places/angkor-wat/index.html', { url: `${base}places/angkor-wat/` }],
       ['places/petra/', { redirect: `${base}#/place/petra` }], ['places/petra/index.html', { redirect: `${base}#/place/petra` }],
       ['nonexistent/page', { redirect: base }], ['places/no-such-place/', { redirect: `${base}#/place/no-such-place` }],
@@ -320,6 +322,7 @@ test('offline navigations get their own page or a redirect to one that works, at
   const empty = worker({ scope: SUB, fetch: offline });
   assert.equal((await empty.navigate(SUB)).error, true);
   assert.equal((await empty.navigate(`${SUB}earthxt/`)).redirect, SUB);
+  assert.equal((await empty.navigate(`${SUB}earthxt/some/where`)).redirect, SUB);
 });
 
 test('requests for another project of the same origin are left to the browser', async () => {

@@ -257,10 +257,13 @@ self.addEventListener("message", (e) => {
 // deployment root: any other address is redirected to a URL that works.
 function offlineFallback(url) {
   const path = below(url);
-  // The globe page resolves its assets from /earthxt/, at any path below it.
   const home = () => Response.redirect(scoped("/"));
-  // The globe page resolves its assets from /earthxt/, at any path below it.
-  if (path.startsWith("/earthxt/")) return cached(scoped("/earthxt/")).then((hit) => hit || home());
+  // The globe page resolves its assets relative to /earthxt/: it is served in
+  // place for a file name there, and deeper addresses are sent up to it.
+  if (path.startsWith("/earthxt/")) {
+    const deeper = path.indexOf("/", "/earthxt/".length) !== -1;
+    return cached(scoped("/earthxt/")).then((hit) => (hit ? (deeper ? Response.redirect(scoped("/earthxt/")) : hit) : home()));
+  }
   // A share page that was never stored: open the same place in the atlas.
   const place = path.match(/^\/places\/([a-z0-9-]+)\/(?:index\.html)?$/);
   return place ? Response.redirect(scoped("/#/place/" + place[1])) : home();
