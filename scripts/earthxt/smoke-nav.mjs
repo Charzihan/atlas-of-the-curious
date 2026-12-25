@@ -148,6 +148,12 @@ try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
+    // Count every animation frame the page asks for, whoever asks.
+    await page.addInitScript(() => {
+      const request = window.requestAnimationFrame.bind(window);
+      window.RAF_REQUESTS = 0;
+      window.requestAnimationFrame = callback => { window.RAF_REQUESTS++; return request(callback); };
+    });
     const frame = () => page.evaluate(() => EARTHXT_DEBUG.snapshot().frameNumber);
     const turning = async why => {
       const from = await frame();
@@ -201,10 +207,32 @@ try {
     assert.ok(steps >= 10 && await page.evaluate(() => scrollY) >= 200, 'the page scrolled step by step');
     await page.waitForTimeout(400);
     assert.ok(await frame() - still <= 2, `a still globe redrew ${await frame() - still} times across ${steps} scroll steps`);
+    // The loop sleeps when nothing changes. With all motion paused a globe in
+    // full view asks for no animation frame at all...
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await page.waitForTimeout(600);
+    const idle = () => page.evaluate(async () => {
+      const requests = RAF_REQUESTS, frames = EARTHXT_DEBUG.snapshot().frameNumber;
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      return { requests: RAF_REQUESTS - requests, frames: EARTHXT_DEBUG.snapshot().frameNumber - frames };
+    });
+    assert.deepEqual(await idle(), { requests: 0, frames: 0 }, 'a paused globe schedules and draws nothing');
+    // ...and wakes for one frame when asked.
+    await page.locator('#globe').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(n => EARTHXT_DEBUG.snapshot().frameNumber > n, await frame() - 1);
+    // With motion running but rotation off, only the ocean's shimmer wakes
+    // it: a frame every 900 ms, not sixty empty ones a second.
+    await page.locator('#motion-toggle').click();
+    await page.locator('#rotate-toggle').click();
+    assert.equal(await page.evaluate(() => EARTHXT_DEBUG.snapshot().autoRotate), false);
+    await page.waitForTimeout(300);
+    const shimmer = await idle();
+    assert.ok(shimmer.frames >= 1 && shimmer.frames <= 4 && shimmer.requests <= 6, `a resting globe shimmers at its own pace: ${JSON.stringify(shimmer)}`);
     await context.close();
   }
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, dialog and marker links, old-URL redirect, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
+  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, dialog and marker links, old-URL redirect, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
 } catch (error) {
   console.error(`Globe navigation smoke failed: ${error.message}`);
   process.exitCode = 1;

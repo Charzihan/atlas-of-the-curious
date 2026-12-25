@@ -32,6 +32,7 @@ const still = () => reducedMotion.matches || document.documentElement.dataset.mo
 const state = { ...HOME, targetDistance: HOME.distance, autoRotate: !still(), source: 'earth', labels: true, grid: false, serif: false };
 let geography = null, renderer, level = selectLOD(distanceToZoom(state.distance));
 let dirty = true, lastTime = 0, lastOceanPhase = -1, frameId = 0, metricTime = 0, renderedFrames = 0;
+let metricTimer = 0, oceanTimer = 0;
 let fps = 0, projectionSum = 0, renderSum = 0, averageProjection = 0, averageRender = 0;
 let labelSum = 0, averageLabels = 0, frameNumber = 0;
 const pointers = new Map();
@@ -54,13 +55,13 @@ function setRotation(enabled) {
     setText('live-status', 'All motion is paused. Use Resume all motion to rotate the globe.');
     enabled = false;
   }
-  state.autoRotate = enabled;
+  // Hovering a marker asks to stop a rotation that is usually already off.
+  if (state.autoRotate !== enabled) { state.autoRotate = enabled; invalidate(); }
   $('rotate-toggle')?.setAttribute('aria-pressed', String(enabled));
   // One name for one setting; the pressed state and the icon say whether it is on.
   $('rotate-toggle')?.setAttribute('aria-label', 'Auto-rotate');
   setText('rotate-icon', enabled ? 'Ⅱ' : '▷');
   setText('rotate-text', 'Auto-rotate');
-  dirty = true;
 }
 function zoomTo(distance) {
   state.targetDistance = clamp(distance, MIN_DISTANCE, MAX_DISTANCE);
@@ -68,7 +69,7 @@ function zoomTo(distance) {
   if ($('zoom-slider')) $('zoom-slider').value = distanceToZoom(state.targetDistance) * 100;
   if ($('zoom-in')) $('zoom-in').disabled = state.targetDistance <= MIN_DISTANCE + 0.0001;
   if ($('zoom-out')) $('zoom-out').disabled = state.targetDistance >= MAX_DISTANCE - 0.0001;
-  dirty = true;
+  invalidate();
 }
 function zoomBy(factor) { zoomTo(1 + (state.targetDistance - 1) * factor); }
 function reset() {
@@ -84,7 +85,7 @@ function setSource(source) {
   $('source-synthetic')?.setAttribute('aria-pressed', String(source === 'synthetic'));
   setText('view-name', `${source === 'earth' ? 'EARTH' : 'SYNTHETIC'} / LIVE VIEW`);
   setText('live-status', source === 'earth' ? 'Showing Earth geography.' : 'Showing invented synthetic geography.');
-  dirty = true;
+  invalidate();
 }
 function prepareSerif() {
   if (!state.serif) return;
@@ -96,7 +97,7 @@ function prepareSerif() {
     if (!state.serif || renderer.paletteFor(level) !== entry) return;
     toggle?.setAttribute('aria-busy', 'false');
     setText('live-status', entry.status === 'ready' ? 'Measured glyphs ready.' : entry.reason);
-    dirty = true;
+    invalidate();
   });
 }
 function updateLOD(next) {
@@ -154,6 +155,13 @@ function updateMetrics() {
     }));
   }
 }
+// The loop runs on demand. Every change to what the globe shows goes through
+// invalidate(), which marks the picture stale and asks for one frame; a frame
+// asks for the next only while the globe is turning or easing to a zoom. A
+// still globe schedules nothing at all: the ocean's shimmer wakes it by timer
+// every 900 ms, and not even that when motion is paused or reduced.
+function invalidate() { dirty = true; requestFrame(); }
+function requestFrame() { if (!frameId && !unseen()) frameId = requestAnimationFrame(frame); }
 function frame(time) {
   frameId = 0;
   if (unseen()) return;
@@ -181,16 +189,29 @@ function frame(time) {
     renderSum += metrics.renderMs;
     labelSum += metrics.labelMs;
     dirty = false;
+    // The readouts follow drawn frames at their own pace (reportMetrics).
+    if (!metricTimer) { metricTime = performance.now(); metricTimer = setTimeout(reportMetrics, 600); }
   }
-  if (time - metricTime >= 600) {
-    fps = renderedFrames * 1000 / (time - metricTime);
-    averageProjection = renderedFrames ? projectionSum / renderedFrames : 0;
-    averageRender = renderedFrames ? renderSum / renderedFrames : 0;
-    averageLabels = renderedFrames ? labelSum / renderedFrames : 0;
-    updateMetrics();
-    renderedFrames = 0; projectionSum = 0; renderSum = 0; labelSum = 0; metricTime = time;
+  if (state.autoRotate || state.distance !== state.targetDistance) requestFrame();
+  else {
+    // Asleep: the next frame starts a fresh time step.
+    lastTime = 0;
+    if (!still() && !oceanTimer) oceanTimer = setTimeout(() => { oceanTimer = 0; requestFrame(); }, 900 - performance.now() % 900 + 4);
   }
-  frameId = requestAnimationFrame(frame);
+}
+// Frame rate and averages over the frames drawn since the last report, at
+// most every 600 ms. It reports once more after the last drawn frame, so a
+// globe that has come to rest reads 0 fps, and then stops.
+function reportMetrics() {
+  const now = performance.now();
+  metricTimer = 0;
+  fps = renderedFrames * 1000 / (now - metricTime);
+  averageProjection = renderedFrames ? projectionSum / renderedFrames : 0;
+  averageRender = renderedFrames ? renderSum / renderedFrames : 0;
+  averageLabels = renderedFrames ? labelSum / renderedFrames : 0;
+  updateMetrics();
+  if (renderedFrames) metricTimer = setTimeout(reportMetrics, 600);
+  renderedFrames = 0; projectionSum = 0; renderSum = 0; labelSum = 0; metricTime = now;
 }
 function nearestPlace(latitude, longitude, among = places) {
   const rad = Math.PI / 180;
@@ -235,7 +256,7 @@ function setupControls() {
       state.longitude = wrapLongitude(state.longitude - (event.clientX - previous.x) * sensitivity);
       state.latitude = clamp(state.latitude + (event.clientY - previous.y) * sensitivity, -89, 89);
     }
-    dirty = true;
+    invalidate();
   });
   const endPointer = event => {
     pointers.delete(event.pointerId);
@@ -257,7 +278,7 @@ function setupControls() {
       if (event.key === 'ArrowRight') state.longitude = wrapLongitude(state.longitude + step);
       if (event.key === 'ArrowUp') state.latitude = clamp(state.latitude + step, -89, 89);
       if (event.key === 'ArrowDown') state.latitude = clamp(state.latitude - step, -89, 89);
-      dirty = true;
+      invalidate();
     } else if (['+', '=', '-', '0', ' ', 'd', 'D'].includes(event.key)) {
       event.preventDefault();
       if (event.key === '+' || event.key === '=') zoomBy(0.75);
@@ -278,7 +299,7 @@ function setupControls() {
       setRotation(false);
       state.longitude = wrapLongitude(state.longitude + east * step);
       state.latitude = clamp(state.latitude + north * step, -89, 89);
-      dirty = true;
+      invalidate();
     });
   }
   listen('zoom-slider', 'input', event => zoomTo(zoomToDistance(Number(event.target.value) / 100)));
@@ -300,8 +321,8 @@ function setupControls() {
     }
     zoomTo(next.targetDistance);
   });
-  bindToggle('labels-toggle', on => { state.labels = on; dirty = true; });
-  bindToggle('grid-toggle', on => { state.grid = on; dirty = true; });
+  bindToggle('labels-toggle', on => { state.labels = on; invalidate(); });
+  bindToggle('grid-toggle', on => { state.grid = on; invalidate(); });
   bindToggle('serif-toggle', (on, toggle) => {
     state.serif = on;
     toggle.setAttribute('aria-busy', 'false');
@@ -309,7 +330,7 @@ function setupControls() {
       setText('live-status', 'Preparing measured glyphs…');
       prepareSerif();
     }
-    dirty = true;
+    invalidate();
   });
   listen('source-earth', 'click', () => setSource('earth'));
   listen('source-synthetic', 'click', () => setSource('synthetic'));
@@ -326,7 +347,7 @@ function setupControls() {
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
     });
   }
-  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) setRotation(false); dirty = true; });
+  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) setRotation(false); invalidate(); });
   document.addEventListener('visibilitychange', seenChanged);
   // Scrolled out of view (the atlas's cards lie below the globe).
   if (typeof IntersectionObserver === 'function') {
@@ -349,13 +370,13 @@ function seenChanged() {
   if (seen === wasSeen) return;
   wasSeen = seen;
   if (seen) resume();
-  else { cancelAnimationFrame(frameId); frameId = 0; }
+  else { cancelAnimationFrame(frameId); frameId = 0; clearTimeout(oceanTimer); oceanTimer = 0; }
 }
 function resume() {
   // The page may have scrolled or reflowed under the floating controls.
   measureExclusions?.();
-  lastTime = 0; metricTime = performance.now(); renderedFrames = 0; projectionSum = 0; renderSum = 0; labelSum = 0; dirty = true;
-  if (!frameId) frameId = requestAnimationFrame(frame);
+  lastTime = 0; metricTime = performance.now(); renderedFrames = 0; projectionSum = 0; renderSum = 0; labelSum = 0;
+  invalidate();
 }
 /** Show or hide the globe without tearing it down: a hidden globe draws nothing. */
 function setActive(next) {
@@ -389,7 +410,7 @@ async function main({ embedded = false } = {}) {
         zoomTo(LEVELS[Math.min(level.index + 1, LEVELS.length - 1)].targetDistance);
         $('globe').focus({ preventScroll: true });
         setText('live-status', `Zoomed to ${members.map(place => place.name).join(', ')}.`);
-        dirty = true;
+        invalidate();
       } : null
     });
   renderer.places = placeLayer;
@@ -416,7 +437,7 @@ async function main({ embedded = false } = {}) {
       if (key === measured) return;
       measured = key;
       renderer.exclusions = zones;
-      dirty = true;
+      invalidate();
     };
     if (typeof ResizeObserver === 'function') {
       const watch = new ResizeObserver(() => requestAnimationFrame(measureExclusions));
@@ -446,7 +467,7 @@ async function main({ embedded = false } = {}) {
         toggle.disabled = paused;
         toggle.title = paused ? 'All motion is paused — Resume all motion turns rotation back on' : 'Turn the globe on its own';
       }
-      dirty = true;
+      invalidate();
     };
     window.addEventListener('atlas:motion', event => holdMotion(Boolean(event.detail)));
     if (still() && !reducedMotion.matches) holdMotion(true, true);
@@ -462,10 +483,10 @@ async function main({ embedded = false } = {}) {
       state.latitude = target.latitude;
       state.longitude = target.longitude;
       setText('live-status', `Turned the globe to ${target.name}, the nearest match.`);
-      dirty = true;
+      invalidate();
     };
     window.addEventListener('atlas:visible', event => {
-      placeLayer.setFilter(event.detail); dirty = true;
+      placeLayer.setFilter(event.detail); invalidate();
       requestAnimationFrame(turnToMatches);
     });
     window.addEventListener('atlas:view', event => { if (event.detail === 'globe') requestAnimationFrame(turnToMatches); });
@@ -477,7 +498,7 @@ async function main({ embedded = false } = {}) {
     renderer.prepareRuns(level);
     prepareSerif();
     placeLayer.resize(width, height);
-    dirty = true;
+    invalidate();
   };
   const observer = new ResizeObserver(entries => {
     const { width, height } = entries[0].contentRect;
@@ -498,10 +519,9 @@ async function main({ embedded = false } = {}) {
   setRotation(state.autoRotate);
   zoomTo(state.distance);
   updateLOD(level);
-  metricTime = performance.now();
   // Read-only instrumentation for manual profiling and end-to-end verification;
   // rowRuns(false) repaints cell by cell so a check can compare the two paths.
-  window.EARTHXT_DEBUG = Object.freeze({ rowRuns: enabled => { renderer.rowRuns = Boolean(enabled) && renderer.nativeSpacing; dirty = true; },
+  window.EARTHXT_DEBUG = Object.freeze({ rowRuns: enabled => { renderer.rowRuns = Boolean(enabled) && renderer.nativeSpacing; invalidate(); },
     snapshot: ({ includeGeometry = false } = {}) => ({ ...state, lod: level.index, lodId: level.id,
     serifPalette: renderer.paletteSnapshot(level),
     ...renderer.metrics, ...placeLayer.snapshot(), fps, averageProjection, averageRender, averageLabels, frameNumber, loadedBytes: geography?.loadedBytes ?? 0,
@@ -521,7 +541,7 @@ async function main({ embedded = false } = {}) {
     updateLOD(LEVELS[2]);
     renderer.draw(state, level, geography, { labels: state.labels, places: true, grid: state.grid, serif: state.serif });
     placeLayer.show(id);
-    dirty = true;
+    invalidate();
   };
   window.addEventListener('hashchange', openHash);
   openHash();
