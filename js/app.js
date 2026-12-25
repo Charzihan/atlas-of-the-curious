@@ -1409,11 +1409,23 @@
     openDialogPlain(id);
   }
 
+  var ownCloses = 0; // "close" events still to come from closes made here
   function closeDialog() {
-    if (DLG) { DLG.close(); return; }
-    currentPlaceId = null;
-    if (typeof dialog.close === "function") dialog.close();
-    else dialog.removeAttribute("open");
+    if (dialog.open && typeof dialog.close === "function") ownCloses++;
+    if (DLG) DLG.close();
+    else {
+      currentPlaceId = null;
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+    }
+    leavePlaceRoute();
+  }
+  // However a note closes, the page leaves its route: the address bar, a
+  // reload and "Copy link" then agree with what is shown, and the map drops
+  // the story it was reading for that note. A close that route() made itself
+  // has already left, and finds nothing to do here.
+  function leavePlaceRoute() {
+    if (!dialog.open && /^#\/place\//.test(location.hash || "")) replaceHash(baseHash(), true);
   }
 
   function stepDialog(dir) {
@@ -1650,12 +1662,15 @@
     if (e.key === "ArrowRight") stepDialog(1);
   });
 
-  // However a note closes (the ✕, the backdrop, Escape, a phone's back
-  // gesture), the page leaves its route: the address bar, a reload and "Copy
-  // link" then agree with what is shown, and the map drops the story it was
-  // reading for that note. A close that route() made itself has already left.
+  // closeDialog() leaves the route as it closes (the ✕, the backdrop,
+  // Escape). A close the browser makes on its own (a phone's back gesture)
+  // only shows up here. The event arrives a task later, and a quick visitor
+  // can already be on the way to the next note by then (its hash set, its
+  // hashchange still queued): a close that closeDialog() made has been dealt
+  // with and must not be answered a second time.
   dialog.addEventListener("close", function () {
-    if (/^#\/place\//.test(location.hash || "")) replaceHash(baseHash(), true);
+    if (ownCloses > 0) { ownCloses--; return; }
+    leavePlaceRoute();
   });
 
   window.addEventListener("hashchange", route);
