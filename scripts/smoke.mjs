@@ -114,6 +114,15 @@ import { runOceanChecks } from "./checks/ocean.mjs";
 import { runMapArtChecks } from "./checks/map-art.mjs";
 import { runReaderChecks } from "./checks/reader.mjs";
 import { runCloudChecks } from "./checks/clouds.mjs";
+import { readFileSync } from "node:fs";
+
+// How many places the dataset holds, read from js/data.js the way the page
+// reads it, so the "all of them" checks below follow the dataset.
+const PLACE_COUNT = (() => {
+  const win = {};
+  new Function("window", readFileSync(new URL("../js/data.js", import.meta.url), "utf8"))(win);
+  return win.ATLAS_DATA.places.length;
+})();
 
 const VIEWPORTS = [
   { name: "desktop", width: 1280, height: 800, heroLines: 2, expand: true },
@@ -143,8 +152,9 @@ const p90 = (values) => {
 
 // Phase 1 thresholds.
 const LABEL_ZOOMS = [1, 1.5, 2.5];
-// 40 places; the ones with no sea within four cells of the dot (Petra, the
-// Libyan Glass Desert, Zhangjiajie…) legitimately go unlabelled.
+// Tuned to the dataset as it stands (40 places): the ones with no sea within
+// four cells of the dot (Petra, the Libyan Glass Desert, Zhangjiajie…)
+// legitimately go unlabelled. Revisit when places are added or removed.
 const MIN_LABELS = 21;
 /* PERF_NOTE: what the zoom budget measures.
 
@@ -1413,7 +1423,7 @@ function reportViewport(label, res, viewport, fail) {
 
   /* ---- Phase 2: the predictive grid ---------------------------------- */
 
-  // 2. Predicted vs rendered, all 40 cards.
+  // 2. Predicted vs rendered, all the cards.
   console.log(
     `  grid prediction: ${grid.checked} card(s) checked, ${grid.warnings} mismatch(es); ` +
     `worst top ${grid.maxTopDelta}px (tol ${grid.topTolerance}), ` +
@@ -1421,7 +1431,7 @@ function reportViewport(label, res, viewport, fail) {
     `(tol ${grid.heightTolerance}), tagline line-count changes ${grid.taglineLineMismatches}`
   );
   if (!grid.predicted) fail(`${label} fell back to the measured layout (${grid.reason})`);
-  if (grid.checked !== 40) fail(`${label} checked ${grid.checked} cards, expected 40`);
+  if (grid.checked !== PLACE_COUNT) fail(`${label} checked ${grid.checked} cards, expected ${PLACE_COUNT}`);
   if (grid.warnings) {
     fail(`${label} had ${grid.warnings} predicted/rendered mismatch(es): ` +
          JSON.stringify(grid.mismatches.slice(0, 3)));
@@ -1802,7 +1812,7 @@ async function main() {
     /* ---- Phase 3: the editorial dialog ------------------------------- */
     for (const viewport of DIALOG_VIEWPORTS) {
       const res = await visitDialog(browser, server.origin, viewport);
-      reportDialog(`dialog ${viewport.width}x${viewport.height}`, res, viewport, fail, 40);
+      reportDialog(`dialog ${viewport.width}x${viewport.height}`, res, viewport, fail, PLACE_COUNT);
     }
 
     /* ---- Phase 6: ways to read --------------------------------------- */
