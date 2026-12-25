@@ -3260,7 +3260,7 @@ import {
        card under the finger still lands on the ring it was aimed at. The card
        therefore cannot learn from mouseenter that the pointer is resting on
        it; it is told by geometry instead. */
-    let cardPtrIn = false;
+    let cardPtrIn = false, cardPtr = null;   // the mouse: on the card? where, last?
     const overCard = (cx, cy) => {
       if (!cardVisibleId) return false;
       const r = card.getBoundingClientRect();
@@ -3269,6 +3269,7 @@ import {
     listen("pointermove", (e) => {
       if (e.pointerType !== "mouse") return;
       const was = cardPtrIn;
+      cardPtr = { x: e.clientX, y: e.clientY };
       cardPtrIn = overCard(e.clientX, e.clientY);
       if (cardPtrIn && !was) clearTimeout(cardHideTimer);
       // Off the card and not back on its own dot: the usual grace, then gone.
@@ -3276,6 +3277,7 @@ import {
     }, { passive: true });
     // A pointer that left the map altogether is not resting on anything.
     viewport.addEventListener("pointerleave", () => {
+      cardPtr = null;
       if (cardPtrIn) { cardPtrIn = false; scheduleHideCard(); }
     }, { signal: buildListeners.signal });
     card.addEventListener("mouseenter", () => clearTimeout(cardHideTimer));
@@ -3592,7 +3594,12 @@ import {
     // So does resting on the card itself, wherever on it the pointer is.
     function scheduleHideCard() {
       clearTimeout(cardHideTimer);
-      cardHideTimer = setTimeout(() => { if (!cardPtrIn) hideCard(); }, 280);
+      // (Asked afresh when the grace runs out: the card may have been moved or
+      // replaced under a mouse that has not moved since.)
+      cardHideTimer = setTimeout(() => {
+        cardPtrIn = !!cardPtr && overCard(cardPtr.x, cardPtr.y);
+        if (!cardPtrIn) hideCard();
+      }, 280);
     }
     // A timed dismissal never yanks focus out of the card; a forced one
     // (Escape, a filter, the globe view) hands focus back to the page first.
@@ -3607,6 +3614,7 @@ import {
         restoringFocus = false;
       }
       cardVisibleId = null;
+      cardPtrIn = false;
       card.inert = true;
       card.classList.remove("is-visible");
     }
