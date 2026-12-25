@@ -1,6 +1,6 @@
 /* Atlas of the Curious — the page shell: URL state and the full-screen layout.
 
-   Two things every visitor meets and no other suite looked at:
+   Three things every visitor meets and no other suite looked at:
 
      - URL state. The search, category and sort live in the query string
        (js/app.js, "URL state"), a place or the reader in the hash. A shared
@@ -10,6 +10,8 @@
        the header floats over it (js/views.js sets body.atlas-full and
        body.header-over-atlas; css/globe.css does the rest). Below that the
        switch and the control bars leave the map for toolbar rows.
+     - Pressing and panning. A ring and a place name open their note on a
+       click, a tap or Enter, and a drag that pans the map opens nothing.
 
    Every check is deterministic: no timing, no pixels beyond a 2px tolerance.
 
@@ -50,8 +52,8 @@ const DATA = loadData();
 const results = [];
 
 // One fresh page per check: URL state is exactly the thing a reused page hides.
-async function open(path, viewport = { width: 1280, height: 800 }) {
-  const context = await browser.newContext({ viewport, serviceWorkers: "block" });
+async function open(path, viewport = { width: 1280, height: 800 }, device = {}) {
+  const context = await browser.newContext({ viewport, serviceWorkers: "block", ...device });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
@@ -335,6 +337,115 @@ await check("the Flat button leaves an address that matches the filter on screen
   expect(await c.page.evaluate(view) === "flat", "after a stale link, Flat left the globe showing");
   expect(!c.errors.length, c.errors.join("; "));
   return c.context;
+});
+
+/* ---------------------------------------------------------------------- *
+ * Pressing and panning on the flat map                                   *
+ * ---------------------------------------------------------------------- */
+
+// A ring or a line of a place name that is on screen, clear of the panels
+// (the element under its centre is its own), with room to drag from.
+const mapTarget = (page, selector, margin) => page.evaluate(({ selector, margin }) => {
+  const vp = document.querySelector("#text-atlas .map-viewport").getBoundingClientRect();
+  for (const el of document.querySelectorAll(selector)) {
+    const boxes = el.matches(".map-label")
+      ? [...el.querySelectorAll(".map-label-line")].map((line) => line.getBoundingClientRect())
+      : [el.getBoundingClientRect()];
+    for (const r of boxes) {
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (r.width < 4 || x < vp.left + margin || x > vp.right - margin || y < vp.top + margin || y > vp.bottom - margin) continue;
+      if (y < margin || y > innerHeight - margin) continue;
+      const hit = document.elementFromPoint(x, y);
+      if (hit && (hit === el || el.contains(hit))) return { x, y, id: el.dataset.placeId };
+    }
+  }
+  return null;
+}, { selector, margin });
+const mapOffset = (page) => page.evaluate(() => {
+  const r = document.querySelector("#text-atlas .map-marker").getBoundingClientRect();
+  return r.left + "," + r.top;
+});
+const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 120)))));
+
+await check("a drag that starts on a ring or a place name pans the map and opens nothing", async (expect) => {
+  const { context, page, errors } = await open("/", { width: 1300, height: 800 });
+  await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(3));
+  await page.waitForFunction(() => document.querySelectorAll(".map-label.is-placed").length > 0);
+  await settle(page);
+  for (const [what, selector, dir] of [["a ring", ".map-marker", 1], ["a place name", ".map-label.is-placed:not(.is-veiled)", -1]]) {
+    const t = await mapTarget(page, selector, 130);
+    if (!t) { expect(false, `no ${what} on screen to drag from`); continue; }
+    const before = await mapOffset(page);
+    await page.mouse.move(t.x, t.y);
+    await page.mouse.down();
+    await page.mouse.move(t.x + dir * 60, t.y + dir * 40, { steps: 6 });
+    await page.mouse.move(t.x + dir * 120, t.y + dir * 80, { steps: 6 });
+    await page.mouse.up();
+    await settle(page);
+    const s = await state(page);
+    expect(await mapOffset(page) !== before, `the drag from ${what} did not pan the map`);
+    expect(!s.dialog && !/^#\/place\//.test(s.hash), `the drag from ${what} (${t.id}) opened a note: ${s.hash}`);
+    if (s.dialog) { await page.keyboard.press("Escape"); await settle(page); }
+  }
+  // The same two still answer a press that is not a pan.
+  for (const [what, selector] of [["a ring", ".map-marker"], ["a place name", ".map-label.is-placed:not(.is-veiled)"]]) {
+    const t = await mapTarget(page, selector, 130);
+    if (!t) { expect(false, `no ${what} on screen to click`); continue; }
+    await page.mouse.click(t.x, t.y);
+    await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 3000 }).catch(() => {});
+    const s = await state(page);
+    expect(s.dialog && s.hash === `#/place/${t.id}`, `a click on ${what} (${t.id}) left ${s.hash || "no hash"}, note ${s.dialog ? "open" : "closed"}`);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("place-dialog").open && !/^#\/place\//.test(location.hash));
+    await settle(page);
+  }
+  // Enter on a ring, straight after a pan: the last press on the map moved.
+  const ring = await mapTarget(page, ".map-marker", 130);
+  if (ring) {
+    await page.mouse.move(ring.x + 40, ring.y + 70);
+    await page.mouse.down();
+    await page.mouse.move(ring.x + 70, ring.y + 100, { steps: 6 });
+    await page.mouse.up();
+    await settle(page);
+    expect(!(await state(page)).dialog, "a drag from open map opened a note");
+    await page.evaluate((id) => document.querySelector(`.map-marker[data-place-id="${id}"]`).focus(), ring.id);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 3000 }).catch(() => {});
+    const s = await state(page);
+    expect(s.dialog && s.hash === `#/place/${ring.id}`, `Enter on a ring after a pan left ${s.hash || "no hash"}, note ${s.dialog ? "open" : "closed"}`);
+  } else expect(false, "no ring on screen to focus");
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("on a touchscreen a tap on a ring opens its note and a pan from one does not", async (expect) => {
+  const { context, page, errors } = await open("/", { width: 390, height: 844 }, { hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  await page.evaluate(() => document.getElementById("text-atlas").scrollIntoView({ behavior: "instant" }));
+  await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(3));
+  await settle(page);
+  let t = await mapTarget(page, ".map-marker", 60);
+  if (!t) { expect(false, "no ring on screen to touch"); return context; }
+  const before = await mapOffset(page);
+  await touch("touchStart", t.x, t.y);
+  for (let i = 1; i <= 8; i++) { await touch("touchMove", t.x + i * 10, t.y + i * 3); await page.waitForTimeout(16); }
+  await touch("touchEnd");
+  await settle(page);
+  let s = await state(page);
+  expect(await mapOffset(page) !== before, "the touch drag from a ring did not pan the map");
+  expect(!s.dialog && !/^#\/place\//.test(s.hash), `the touch drag from a ring (${t.id}) opened a note: ${s.hash}`);
+  if (s.dialog) { await page.keyboard.press("Escape"); await settle(page); }
+  t = await mapTarget(page, ".map-marker", 60);
+  if (!t) { expect(false, "no ring on screen to tap"); return context; }
+  await touch("touchStart", t.x, t.y);
+  await page.waitForTimeout(60);
+  await touch("touchEnd");
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 3000 }).catch(() => {});
+  s = await state(page);
+  expect(s.dialog && /^#\/place\//.test(s.hash), `a tap on a ring (${t.id}) left ${s.hash || "no hash"}, note ${s.dialog ? "open" : "closed"}`);
+  expect(!errors.length, errors.join("; "));
+  return context;
 });
 
 /* ---------------------------------------------------------------------- *

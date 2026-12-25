@@ -4048,6 +4048,14 @@ import {
         spawnRipple(mpt.x, mpt.y, 96);
       }
     }, { passive: true });
+    // The click that ends a pan is not a press on whatever lay under the
+    // pointer when it began: a ring, a place name and a cluster all sit on
+    // the stage and answer clicks themselves. It stops here, before them.
+    // A click from the keyboard (detail 0) is never the end of a drag, and
+    // `drag.moved` stays set until the next press.
+    stage.addEventListener("click", (e) => {
+      if (drag.moved && e.detail !== 0) e.stopPropagation();
+    }, true);
     // Tapping elsewhere dismisses the card and map reading view; panning doesn't.
     stage.addEventListener("click", (e) => {
       if (drag.moved) return;
