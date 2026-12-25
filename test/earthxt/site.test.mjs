@@ -20,3 +20,31 @@ test('the manifest starts and scopes the installed app at its own directory, at 
     }
   }
 });
+
+const site = JSON.parse(await read('site.json'));
+// The attribute `value` of the one tag in `html` matching `selector` (a regex source for the tag's identifying attribute).
+const attribute = (html, selector, value) => {
+  const tags = html.match(/<(?:meta|link)\b[^>]*>/g).filter(tag => new RegExp(selector).test(tag));
+  assert.equal(tags.length, 1, selector);
+  return tags[0].match(new RegExp(`\\b${value}="([^"]*)"`))?.[1];
+};
+
+test('site.json is the one source of the public URL, and the hand-written head of index.html agrees with it', async () => {
+  const url = new URL(site.url);
+  assert.equal(url.protocol, 'https:');
+  assert.ok(url.pathname.endsWith('/') && !url.search && !url.hash);
+  const html = await read('index.html');
+  assert.equal(attribute(html, 'rel="canonical"', 'href'), site.url);
+  assert.equal(attribute(html, 'property="og:url"', 'content'), site.url);
+  for (const image of ['property="og:image"', 'name="twitter:image"']) {
+    const href = attribute(html, image, 'content');
+    assert.ok(href.startsWith(site.url), href);
+    await readFile(new URL(href.slice(site.url.length), root));
+  }
+  assert.equal(attribute(html, 'property="og:site_name"', 'content'), site.name);
+  // One description everywhere, short enough not to be cut in a result or a card.
+  const description = attribute(html, 'name="description"', 'content');
+  assert.ok(description.length <= 155, String(description.length));
+  assert.equal(attribute(html, 'property="og:description"', 'content'), description);
+  assert.equal(attribute(html, 'name="twitter:description"', 'content'), description);
+});

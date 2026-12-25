@@ -4,19 +4,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Atlas of the Curious — 40 extraordinary places on Earth</title>
-  <meta name="description" content="A hand-curated atlas of 40 of the most extraordinary places on Earth — salt mirrors, singing dunes, blue ice caves, and carved cities. Searchable, filterable, and fully offline.">
+  <meta name="description" content="A hand-curated atlas of 40 extraordinary places on Earth, drawn in text: salt mirrors, singing dunes, blue ice caves and carved cities. Works offline.">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0b1020">
+  <!-- The public address is written out here and nowhere else by hand: it must
+       equal "url" in site.json (test/earthxt/site.test.mjs checks it), which
+       is what the build scripts read. Share cards need absolute URLs. -->
+  <link rel="canonical" href="https://charzihan.github.io/atlas-of-the-curious/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Atlas of the Curious">
+  <meta property="og:url" content="https://charzihan.github.io/atlas-of-the-curious/">
   <meta property="og:title" content="Atlas of the Curious — 40 extraordinary places on Earth">
-  <meta property="og:description" content="A hand-curated atlas of 40 extraordinary places on Earth — salt mirrors, singing dunes, blue ice caves, and carved cities. Searchable, filterable, and fully offline.">
-  <meta property="og:image" content="img/og-cover.png">
+  <meta property="og:description" content="A hand-curated atlas of 40 extraordinary places on Earth, drawn in text: salt mirrors, singing dunes, blue ice caves and carved cities. Works offline.">
+  <meta property="og:image" content="https://charzihan.github.io/atlas-of-the-curious/img/og-cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Atlas of the Curious — a text-rendered world map with 40 marked wonders">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Atlas of the Curious — 40 extraordinary places on Earth">
-  <meta name="twitter:description" content="A hand-curated atlas of 40 extraordinary places on Earth, drawn in text. Searchable, filterable, and fully offline.">
-  <meta name="twitter:image" content="img/og-cover.png">
+  <meta name="twitter:description" content="A hand-curated atlas of 40 extraordinary places on Earth, drawn in text: salt mirrors, singing dunes, blue ice caves and carved cities. Works offline.">
+  <meta name="twitter:image" content="https://charzihan.github.io/atlas-of-the-curious/img/og-cover.png">
+  <meta name="twitter:image:alt" content="Atlas of the Curious — a text-rendered world map with 40 marked wonders">
   <link rel="manifest" href="manifest.webmanifest">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'">
