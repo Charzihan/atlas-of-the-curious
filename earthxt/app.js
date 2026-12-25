@@ -32,7 +32,7 @@ const still = () => reducedMotion.matches || document.documentElement.dataset.mo
 const state = { ...HOME, targetDistance: HOME.distance, autoRotate: !still(), source: 'earth', labels: true, grid: false, serif: false };
 let geography = null, renderer, level = selectLOD(distanceToZoom(state.distance));
 let dirty = true, lastTime = 0, lastOceanPhase = -1, frameId = 0, metricTime = 0, renderedFrames = 0;
-let metricTimer = 0, oceanTimer = 0;
+let metricTimer = 0, oceanTimer = 0, serifResize = 0;
 let fps = 0, projectionSum = 0, renderSum = 0, averageProjection = 0, averageRender = 0;
 let labelSum = 0, averageLabels = 0, frameNumber = 0;
 const pointers = new Map();
@@ -526,7 +526,11 @@ async function main({ embedded = false } = {}) {
     if (width <= 0 || height <= 0) return;
     renderer.resize(width, height, devicePixelRatio);
     renderer.prepareRuns(level);
-    prepareSerif();
+    // On a large window every step of a drag-resize is another cell size and
+    // another palette: measure only for the size the window comes to rest at
+    // (the globe is mono in between), as the flat map does.
+    clearTimeout(serifResize);
+    serifResize = setTimeout(prepareSerif, 150);
     placeLayer.resize(width, height);
     invalidate();
   };

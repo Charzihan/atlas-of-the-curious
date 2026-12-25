@@ -24,6 +24,11 @@ export function scheduleMeasurement(callback) {
   }, { timeout: IDLE_TIMEOUT });
 }
 
+// A window keeps three palettes in use, one per level of detail; six leaves
+// room for the last size too. A drag-resize of a large window walks through
+// dozens of cell sizes, and none of those is worth keeping.
+const MAX_ENTRIES = 6;
+
 export class InkPaletteCache {
   constructor(build) {
     const engine = createMapArtEngine();
@@ -36,9 +41,16 @@ export class InkPaletteCache {
   prepare(family, cellWidth, cellHeight, dpr) {
     const request = paletteRequest(family, cellWidth, cellHeight, dpr), key = paletteKey(request);
     const hit = this.entries.get(key);
-    if (hit) return hit.promise;
+    // Least recently prepared goes first: the Map keeps that order. A dropped
+    // entry that is still building simply resolves to nobody.
+    this.entries.delete(key);
+    if (hit) { this.entries.set(key, hit); return hit.promise; }
     const entry = { key, status: 'building', palette: null, reason: '' };
     this.entries.set(key, entry);
+    for (const oldest of this.entries.keys()) {
+      if (this.entries.size <= MAX_ENTRIES) break;
+      this.entries.delete(oldest);
+    }
     entry.promise = Promise.resolve().then(() => this.build(request)).then(palette => {
       entry.palette = palette;
       entry.status = palette.usable ? 'ready' : 'unavailable';

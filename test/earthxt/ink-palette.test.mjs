@@ -151,6 +151,26 @@ test('a globe that leaves no idle time still gets its palette: timed-out idle ca
   } finally { if (previous === undefined) delete globalThis.requestIdleCallback; else globalThis.requestIdleCallback = previous; }
 });
 
+test('the palette cache keeps the six most recently prepared sizes, however many a resize walks through', async () => {
+  let builds = 0;
+  const cache = new InkPaletteCache(async () => { builds++; return { usable: false, reason: 'stub' }; });
+  const first = cache.prepare(fonts.serif, 8, 11, 2);
+  for (let step = 0; step < 100; step++) {
+    cache.prepare(fonts.serif, 8 + step / 16, 11 + step / 16, 2);
+    if (step % 4 === 0) cache.prepare(fonts.serif, 8, 11, 2); // a size that keeps being asked for
+  }
+  assert.equal(cache.entries.size, 6);
+  assert.equal(cache.prepare(fonts.serif, 8, 11, 2), first, 'a size prepared again and again is never dropped');
+  assert.ok(cache.get(fonts.serif, 8 + 99 / 16, 11 + 99 / 16, 2), 'the newest size is kept');
+  assert.equal(cache.get(fonts.serif, 8 + 50 / 16, 11 + 50 / 16, 2), undefined, 'sizes passed through are dropped');
+  assert.equal((await first).status, 'unavailable');
+  await new Promise(resolve => setTimeout(resolve)); // every build started above has run
+  const before = builds;
+  await cache.prepare(fonts.serif, 8 + 50 / 16, 11 + 50 / 16, 2);
+  assert.equal(builds, before + 1, 'a dropped size is measured again if it comes back');
+  assert.equal(cache.entries.size, 6);
+});
+
 test('standalone bundle executes the same lazy palette without workers or network', async () => {
   const bundled = runInNewContext(await bundleEarthxt('ink-palette.js'), {
     OffscreenCanvas: InkCanvas, Intl, performance, setTimeout: callback => queueMicrotask(callback)
