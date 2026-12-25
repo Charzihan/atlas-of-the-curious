@@ -67,8 +67,26 @@
     catch (e) { return; /* file:// — the URL just lags */ }
     if (announce && typeof window.HashChangeEvent === "function") {
       window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: oldURL, newURL: location.href }));
-    }
+    } else syncTitle();
   }
+
+  // The tab's title follows the route, so history, bookmarks and a row of
+  // tabs tell one note from another. The bare page keeps the title it was
+  // served with. js/dialog.js and js/reader.js rewrite the hash without a
+  // hashchange and say so with "atlas:route".
+  var baseTitle = document.title;
+  function syncTitle() {
+    var hash = location.hash || "";
+    var m = /^#\/(?:globe\/)?(?:place|read)\/([^/]+)$/.exec(hash);
+    var p = null;
+    if (m) { try { p = placesById.get(decodeURIComponent(m[1])) || null; } catch (e) { p = null; } }
+    var title = p ? p.name + ", " + p.country + " — Atlas of the Curious"
+      : /^#\/globe(?:\/|$)/.test(hash) ? "Globe — Atlas of the Curious"
+      : baseTitle;
+    if (document.title !== title) document.title = title;
+  }
+  window.addEventListener("hashchange", syncTitle);
+  window.addEventListener("atlas:route", syncTitle);
 
   // FNV-1a hash — deterministic, cheap, no dependencies.
   function fnv1a(str) {
@@ -1747,6 +1765,7 @@
   renderDaily();
   render();
   route();
+  syncTitle();
   // Service worker (offline cache). Only on http(s) — file:// can't register.
   // Register at (or after) load so the page's own resources are served first.
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {

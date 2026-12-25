@@ -472,6 +472,11 @@ function boot(win, doc) {
     }
   }
 
+  // A rewritten hash fires no hashchange; js/app.js retitles the tab on this.
+  function routeChanged() {
+    if (typeof win.CustomEvent === "function") win.dispatchEvent(new win.CustomEvent("atlas:route"));
+  }
+
   function syncRoute() {
     const page = pages[current - 1];
     if (!page) return;
@@ -480,6 +485,7 @@ function boot(win, doc) {
     try {
       const u = new win.URL(win.location.href);
       win.history.replaceState(null, "", u.pathname + u.search + hash);
+      routeChanged();
     } catch (e) { /* file:// — the reader still works, the URL just lags */ }
   }
 
@@ -586,6 +592,7 @@ function boot(win, doc) {
       const base = atlas && atlas.dataset.view === "globe" ? "#/globe" : "#/";
       try {
         win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + base);
+        routeChanged();
       } catch (e) { win.location.hash = base; }
     }
   }

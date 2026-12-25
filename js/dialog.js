@@ -1323,6 +1323,8 @@ function boot(win, doc) {
     catch (e) { return; /* file:// — the URL just lags */ }
     if (announce && typeof win.HashChangeEvent === "function") {
       win.dispatchEvent(new win.HashChangeEvent("hashchange", { oldURL, newURL: win.location.href }));
+    } else if (typeof win.CustomEvent === "function") {
+      win.dispatchEvent(new win.CustomEvent("atlas:route")); // js/app.js retitles the tab
     }
   }
   function revealMap(event, detail) {
