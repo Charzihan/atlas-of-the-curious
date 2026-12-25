@@ -264,6 +264,10 @@ function offlineFallback(url) {
     const deeper = path.indexOf("/", "/earthxt/".length) !== -1;
     return cached(scoped("/earthxt/")).then((hit) => (hit ? (deeper ? Response.redirect(scoped("/earthxt/")) : hit) : home()));
   }
+  // A directory asked for without its slash, which the host would redirect:
+  // do the same, so the stored page (or its own fallback) answers.
+  const bare = path.match(/^\/(places\/[a-z0-9-]+|places|credits|earthxt)$/);
+  if (bare) return Response.redirect(scoped("/" + bare[1] + "/") + url.search);
   // A share page that was never stored: open the same place in the atlas.
   const place = path.match(/^\/places\/([a-z0-9-]+)\/(?:index\.html)?$/);
   return place ? Response.redirect(scoped("/#/place/" + place[1])) : home();

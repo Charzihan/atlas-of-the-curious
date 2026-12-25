@@ -311,6 +311,9 @@ test('offline navigations get their own page or a redirect to one that works, at
       ['earthxt/some/where', { redirect: `${base}earthxt/`, url: undefined }], ['earthxt/some/', { redirect: `${base}earthxt/`, url: undefined }],
       ['places/angkor-wat/', { url: `${base}places/angkor-wat/` }], ['places/angkor-wat/index.html', { url: `${base}places/angkor-wat/` }],
       ['places/petra/', { redirect: `${base}#/place/petra` }], ['places/petra/index.html', { redirect: `${base}#/place/petra` }],
+      // Without the trailing slash: to the directory, as the host answers online.
+      ['places/angkor-wat', { redirect: `${base}places/angkor-wat/` }], ['places/petra', { redirect: `${base}places/petra/` }],
+      ['places', { redirect: `${base}places/` }], ['credits?x=1', { redirect: `${base}credits/?x=1` }], ['earthxt', { redirect: `${base}earthxt/` }],
       ['nonexistent/page', { redirect: base }], ['places/no-such-place/', { redirect: `${base}#/place/no-such-place` }],
     ]) {
       const response = await sw.navigate(base + path);
