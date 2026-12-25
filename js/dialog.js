@@ -88,6 +88,7 @@ const SHY = "\u00AD";  // U+00AD SOFT HYPHEN
 const CHIP_PAD_X = 6;              // .chip-inline horizontal padding …
 const CHIP_BORDER = 1;             // … and border; together the `extraWidth`
 const CHIP_EXTRA = (CHIP_PAD_X + CHIP_BORDER) * 2;
+const CHIP_AIR = 2;                // clear space after a pill, before the next word
 
 /* ------------------------------------------------------------------ *
  * Soft hyphens for the long names                                     *
@@ -214,8 +215,12 @@ export function chipItems(text, fonts) {
       items.push({ text: str.slice(at, m.index), font: fonts.text });
       kinds.push("text");
     }
+    // A pill is as wide as its text, its tracking (.chip-inline is letter-
+    // spaced, and the font string alone does not say so), its padding and
+    // border; a little air keeps it off the word or bracket that follows.
     items.push({
-      text: m[0], font: fonts.chip, break: "never", extraWidth: CHIP_EXTRA
+      text: m[0], font: fonts.chip, break: "never",
+      extraWidth: CHIP_EXTRA + (fonts.chipLetterSpacing || 0) * m[0].length + CHIP_AIR
     });
     kinds.push("chip");
     at = m.index + m[0].length;
@@ -830,7 +835,8 @@ function boot(win, doc) {
   }
 
   function buildFieldFlow(text, width) {
-    const fonts = { text: fieldFont().font, chip: T.fontFor("field-chip").font };
+    const chipFont = T.fontFor("field-chip");
+    const fonts = { text: fieldFont().font, chip: chipFont.font, chipLetterSpacing: chipFont.letterSpacing || 0 };
     const spec = chipItems(text, fonts);
     const prepared = prepareRichInline(spec.items);
     const lines = [];
