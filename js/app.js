@@ -99,14 +99,72 @@
     return -1;
   }
 
+
+  // Both sides of a comparison are folded first, so "potosi" finds Potosí,
+  // "bialowieza" Białowieża and "istanbul" İstanbul. The fold works one UTF-16
+  // code unit at a time and returns exactly one for each: markRuns() indexes
+  // the folded tagline to embolden runs of the original, so the two must stay
+  // the same length. (Letters that fold to two, ß or æ, are left alone.)
+  var FOLD_EXTRA = { "ł": "l", "ø": "o", "đ": "d", "ð": "d", "ı": "i" };
+  var foldMemo = new Map();
+  function foldUnit(ch) {
+    var out = foldMemo.get(ch);
+    if (out !== undefined) return out;
+    out = ch;
+    try {
+      var base = ch.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
+      base = FOLD_EXTRA[base] || base;
+      if (base.length === 1) out = base;
+    } catch (e) { /* a lone surrogate: leave it */ }
+    foldMemo.set(ch, out);
+    return out;
+  }
+  function fold(text) {
+    var out = "";
+    for (var i = 0; i < text.length; i++) out += foldUnit(text.charAt(i));
+    return out;
+  }
+  // A query is composed first (a decomposed "ö" is two code units), folded,
+  // and split on spaces and hyphens: "ha-long" is the two words of Ha Long.
+  function foldQuery(q) {
+    var text = String(q || "").trim();
+    try { text = text.normalize("NFC"); } catch (e) { /* keep as typed */ }
+    return fold(text).split(/[\s\-\u2010-\u2015]+/).filter(Boolean);
+  }
+  // Scripts written without spaces have no word starts to match at: a token
+  // in one of them matches anywhere (渋谷 inside a longer native name).
+  var UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Khmer}\p{Script=Lao}\p{Script=Myanmar}]/u;
+  function tokenIndex(hay, tok) {
+    return UNSPACED.test(tok) ? hay.indexOf(tok) : wordStartIndex(hay, tok, 0);
+  }
+
+  // What a place can be found by: everything a card or note prints (the native
+  // name and the category included), its id, and the few everyday names the
+  // dataset's own spellings leave out. Folded once per place.
+  var COUNTRY_ALSO = { "Türkiye": "Turkey", "United States": "USA US America" };
+  var CATEGORY_ALSO = { coastal: "coast coasts", urban: "city cities" };
+  var haystacks = new Map();
+  function haystack(p) {
+    var hay = haystacks.get(p.id);
+    if (hay !== undefined) return hay;
+    var cat = categoryById.get(p.category);
+    hay = [p.name, p.nativeName, p.id, p.country, COUNTRY_ALSO[p.country], p.region,
+           cat && cat.label, p.category, CATEGORY_ALSO[p.category],
+           p.tagline, p.story, p.fact, p.bestTime, p.nearestCity]
+      .filter(Boolean).join(" ");
+    try { hay = hay.normalize("NFC"); } catch (e) { /* keep as written */ }
+    hay = fold(hay);
+    haystacks.set(p.id, hay);
+    return hay;
+  }
+
   function visiblePlaces() {
-    var q = state.query.trim().toLowerCase();
+    var tokens = foldQuery(state.query);
     var out = DATA.places.filter(function (p) {
       if (state.category !== "all" && p.category !== state.category) return false;
-      if (!q) return true;
-      var hay = (p.name + " " + p.country + " " + p.region + " " + p.tagline + " " +
-                 p.story + " " + p.fact + " " + p.bestTime + " " + p.nearestCity).toLowerCase();
-      return q.split(/\s+/).every(function (tok) { return wordStartIndex(hay, tok, 0) !== -1; });
+      if (!tokens.length) return true;
+      var hay = haystack(p);
+      return tokens.every(function (tok) { return tokenIndex(hay, tok) !== -1; });
     });
     if (state.sort === "name") out = out.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
     if (state.sort === "country") out = out.slice().sort(function (a, b) {
@@ -474,9 +532,7 @@
      the browser has no wrapping decision of its own left to make. Clearing
      the search puts the plain, balanced tagline back. */
   function queryTokens() {
-    var q = state.query.trim().toLowerCase();
-    if (!q) return [];
-    return q.split(/\s+/).filter(function (t) { return t.length >= 2; });
+    return foldQuery(state.query).filter(function (t) { return t.length >= 2; });
   }
   function highlighting() {
     return !!(T && flag("searchHighlight") &&
@@ -486,7 +542,7 @@
   // Alternating plain / matched runs of `text`, or null when nothing matched.
   // Overlapping tokens are merged into one run rather than nested.
   function markRuns(text, tokens) {
-    var hay = text.toLowerCase();
+    var hay = fold(text); // the same length as `text`, unit for unit
     var hit = new Uint8Array(text.length);
     var any = false;
     for (var t = 0; t < tokens.length; t++) {
