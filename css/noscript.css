@@ -13,6 +13,7 @@ body.atlas-full.header-over-atlas .site-header {
   background: rgba(11, 16, 32, 0.85);
   border-bottom-color: var(--line);
   backdrop-filter: blur(10px);
+  transition: none; /* this sheet arrives after the first paint: no fade */
 }
 body.atlas-full #text-atlas .atlas-frame { height: auto; }
 body.atlas-full #text-atlas .map-viewport,
