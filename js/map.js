@@ -28,10 +28,11 @@ import {
 } from "./labels.js";
 import { fitHoverTagline } from "./hover-card.js";
 import { readCategoryColors, categoryGlyph } from "./category-colors.js";
-import { wheelZooms } from "./gesture-hint.js";
+import { wheelZooms, show as showHint } from "./gesture-hint.js";
 import { routeToNearest } from "./nearest-target.js";
 import { createSeaEngine, IDLE_MAX_SENTENCES } from "./sea.js";
 import { createMapArtEngine, COUNTRY_MARKER } from "./map-art.js";
+import { showMapUnavailable } from "./map-fallback.js";
 import { generateCloud, generateCloudSet } from "./clouds.js";
 import {
   buildFlowField, createStaticFlow, currentsSummary,
@@ -48,13 +49,16 @@ import {
 
   const section = $("text-atlas");
   const viewport = section && section.querySelector(".map-viewport");
-  if (!section || !viewport || !DATA.places.length) return;
+  // Nothing to draw from (js/data.js or js/landmap.js did not arrive): say so
+  // in the hero rather than leave an empty panel. See js/map-fallback.js.
+  if (!section || !viewport) return;
+  if (!DATA.places.length) { showMapUnavailable(); return; }
 
   const isMobile = (typeof window.matchMedia === "function") &&
     window.matchMedia("(max-width: 640px)").matches;
   const PALETTE = (MAPS && MAPS.palette) || null;
   const MAP = (MAPS && (isMobile ? MAPS.mobile : MAPS.desktop)) || null;
-  if (!MAP || !PALETTE || !MAP.glyphs || !MAP.glyphs.length) return;
+  if (!MAP || !PALETTE || !MAP.glyphs || !MAP.glyphs.length) { showMapUnavailable(); return; }
 
   const COLS = MAP.cols;
   const ROWS = MAP.rows;
@@ -88,9 +92,16 @@ import {
      stopped growing while the hero kept going; at 32 it clears a 4K hero, and
      below it nothing about the scaling changes. */
   const PX_MAX = 32;
-  // Mobile floor is low so the whole grid fits the content width — at 8px a
-  // 96-col grid would be ~770px and get clipped on a phone.
-  const PX_MIN = isMobile ? 4 : 8;
+  /* The smallest a grid cell may be. A floor must never override the fit: at
+     8px the 240-column grid is 1155px wide whatever the window is, so every
+     stacked layout between 641 and 1099px (a tablet, a narrow laptop window, a
+     phone on its side) showed a cropped map with three to fourteen places off
+     screen and no control that reached them. 4.4px is what that grid needs to
+     fit a 641px window by width, so from there up the whole world is in view
+     and CROP_MAX (below) is again the only thing that crops it; the markers
+     and names are a constant size on screen and do not shrink with the cell.
+     The phone grid is half as many columns and has always had its own floor. */
+  const PX_MIN = isMobile ? 4 : 4.4;
   /* How much of the world grid's height the cover fit may push off-screen, top
      and bottom together — see computePX(). 18% is 9% a side: 9% of 62 rows is
      5.6 rows, 16.2 degrees of latitude, so what leaves the hero is the Arctic
@@ -324,6 +335,21 @@ import {
   // name and the grid is far too small to route into.
   const LABELS_ON = !isMobile && FLAGS.labels && !!ROLE_LABEL;
   const OCEAN_ON = !isMobile && FLAGS.oceanLabels && !!ROLE_OCEAN;
+  /* A name is set on grid rows at a constant size on screen, so it needs a row
+     at least about as tall as its own type. Above an 8px cell that is always
+     so; a stacked layout's smaller cells (see PX_MIN) make rows of 5 or 6px,
+     where two lines of a name would be printed half over each other. So place
+     names wait for the zoom at which a row holds a line (tierAt()), and a sea
+     name that only fits as a two-line stack is held back until then
+     (veilLabels()). */
+  const pxOfRole = (role) => { const m = role && /(\d*\.?\d+)px/.exec(role.font); return m ? parseFloat(m[1]) : 0; };
+  const LABEL_PX = pxOfRole(ROLE_LABEL), OCEAN_PX = pxOfRole(ROLE_OCEAN);
+  const ROW_FITS = 0.85;            // of the type size; the rest is leading it can lose
+  function tierAt(z) {
+    if (!LABELS_ON) return 0;
+    const tier = tierFor(z);
+    return tier > 0 && LINEH * z < LABEL_PX * ROW_FITS ? 0 : tier;
+  }
 
   // Zoom tiers, the routing budgets and the anchor search live in js/labels.js
   // now (TIER_NAME_Z / TIER_TAG_Z / TAG_MAX_LINES are imported above).
@@ -649,6 +675,63 @@ import {
     for (let i = used; i < oceanEls.length; i++) oceanEls[i].classList.remove("is-placed");
   }
 
+  /* ---- Names the page's chrome is standing on ------------------------------
+     The header's title and search, the view switch, the legend and the controls
+     float over the map (css/globe.css, body.atlas-full), and a zoomed or panned
+     map slides its names underneath them: half a place name against the search
+     field, a sea's name through the title. The placement engine works in grid
+     cells and knows nothing about the window, and a pan does not re-route — so
+     this is settled here, at paint time, from the same boxes the sea text is
+     kept out of: a name any part of which is under a panel is not shown until
+     the map moves it out again. It keeps its cells, so nothing else flows into
+     the gap and it comes back exactly where it was. */
+  let veilQueued = false, veiledCount = 0;
+  function veilLabels() {
+    if (!stage || !view || !CHARW || !viewport) return;
+    const sr = stage.getBoundingClientRect();
+    if (sr.bottom < 0 || sr.top > window.innerHeight) return;   // nothing to read
+    const PAD = 4;
+    const rects = chromeBoxes().map(function (b) {
+      const a = toMap(b.left - PAD - sr.left, b.top - PAD - sr.top);
+      const c = toMap(b.right + PAD - sr.left, b.bottom + PAD - sr.top);
+      return { x0: a.x, y0: a.y, x1: c.x, y1: c.y };
+    });
+    const under = function (rec) {
+      for (const run of rec.cells || cellsOf(rec)) {
+        const x0 = run.c0 * CHARW, x1 = (run.c1 + 1) * CHARW;
+        const y0 = run.row * LINEH, y1 = y0 + LINEH;
+        for (const r of rects) if (x0 < r.x1 && x1 > r.x0 && y0 < r.y1 && y1 > r.y0) return true;
+      }
+      return false;
+    };
+    let n = 0;
+    for (const rec of labelRecords) {
+      const entry = labelEls.get(rec.id);
+      if (!entry) continue;
+      const on = under(rec);
+      if (on) n++;
+      if (entry.el.classList.contains("is-veiled") !== on) entry.el.classList.toggle("is-veiled", on);
+    }
+    // …and a stacked sea name on rows too short to hold its two lines apart.
+    const tightRows = LINEH * view.zoom < OCEAN_PX * ROW_FITS;
+    const veiledOceans = new Set();
+    oceanRecords.forEach(function (rec, index) {
+      if ((tightRows && rec.lines.length > 1) || under(rec)) veiledOceans.add(String(index));
+    });
+    n += veiledOceans.size;
+    for (const el of oceanEls) {
+      const on = veiledOceans.has(el.dataset.oceanIndex);
+      if (el.classList.contains("is-veiled") !== on) el.classList.toggle("is-veiled", on);
+    }
+    veiledCount = n;
+  }
+  // A pan or a scroll asks once per frame, however many events it took.
+  function queueVeil() {
+    if (veilQueued) return;
+    veilQueued = true;
+    requestAnimationFrame(function () { veilQueued = false; veilLabels(); });
+  }
+
   // ---- One placement pass -------------------------------------------------
   // The request is plain data — the tier, the zoom, one cell in screen px, the
   // radius the marker dots keep clear, the polar rows the hero is not showing,
@@ -657,7 +740,7 @@ import {
     const z = view.zoom;
     const cellW = CHARW * z;                 // one grid cell, in screen px
     return {
-      tier: LABELS_ON ? tierFor(z) : 0,
+      tier: tierAt(z),
       zoom: z,
       cellW: cellW,
       // A dot is a constant 19px on screen, so the number of cells it covers
@@ -687,6 +770,7 @@ import {
       painted.add(rec.id);
     }
     for (const x of places) if (!painted.has(x.p.id)) hideLabel(x);
+    veilLabels();
 
     lastTier = out.tier;
     lastPlaceZoom = out.zoom;
@@ -840,8 +924,10 @@ import {
   let seaObstacleRects = [];
   let seaObstacleKey = "";
 
-  // Every box that floats over the water, in client px.
-  function seaChromeBoxes() {
+  // Every panel the page floats over the map, in client px. The hover card and
+  // the place names are kept out from under these too (positionCard(),
+  // veilLabels()).
+  function chromeBoxes() {
     const out = [];
     if (!stage) return out;
     /* The panels live on the viewport, beside the stage rather than inside it,
@@ -862,8 +948,16 @@ import {
     for (const el of floating) {
       if (el === stage || el.hidden || typeof el.getBoundingClientRect !== "function") continue;
       const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) out.push(r);
+      // (The 1px screen-reader instructions are not a panel.)
+      if (r.width > 1 && r.height > 1) out.push(r);
     }
+    return out;
+  }
+
+  // Every box that floats over the water, in client px.
+  function seaChromeBoxes() {
+    const out = chromeBoxes();
+    if (!stage) return out;
     /* The hover card is inside the stage and moves with the pointer, and it is
        shown (and positioned) before the spill beside it is asked for — so it
        can be measured here rather than guessed at. A tagline must not spill
@@ -1373,6 +1467,10 @@ import {
     },
     tiers: { name: TIER_NAME_Z, tagline: TIER_TAG_Z },
     getZoom: function () { return view ? view.zoom : 1; },
+    // The frame loop: whether it is scheduled, and how many frames it has painted.
+    loop: function () { return { running: loopRunning, frames: loopFrames, visible: viewportVisible }; },
+    // Names currently hidden because a floating panel is standing on them.
+    veiled: function () { veilLabels(); return veiledCount; },
     // The same call the +/− buttons make: zoom about the viewport centre.
     setZoom: function (z) {
       if (!view) return 0;
@@ -1800,6 +1898,10 @@ import {
     const ctx = artCanvas.getContext('2d');
     ctx.clearRect(-artOX, -artOY, artW, artH);
     if (artInset) artInset.hidden = !artResult?.box;
+    // Empty unless a country or a route is being read on the map — which is
+    // nearly always — and an empty canvas the size of the sea is still a layer
+    // the compositor blends every frame. Out of the tree until it has ink.
+    artCanvas.hidden = !artResult;
     if (!artResult) return;
     const out = artResult;
     if (out.box && artInset) {
@@ -1917,6 +2019,12 @@ import {
   // Off-screen pause: when the map scrolls out of view we stop the animation
   // loop and ambient timer (they otherwise run for the page's whole life).
   let viewportVisible = true, waveT0 = 0, frameRef = null, loopRunning = false;
+  // Frames the loop has painted since load; the checks read it to prove the
+  // loop is asleep when it says it is.
+  let loopFrames = 0;
+  // While a field note is open over the map the sea is scenery behind a
+  // blurred backdrop: frames closer together than this are skipped (0 = none).
+  let frameGapMs = 0, lastFrameAt = 0;
   // Pan/zoom view. The map content lives in a `.map-zoom` wrapper (sized mapW×mapH)
   // that we scale about its centre and translate in screen px. The stage itself
   // stays untransformed (just centred) so pointer→map math stays exact.
@@ -1958,7 +2066,11 @@ import {
     panY = clamp(panY, -overY, overY);
   }
   // Start the animation loop if it isn't already running (the off-screen
-  // observer and the first build can both want to start it).
+  // observer and the first build can both want to start it). Under reduced
+  // motion the loop puts itself back to sleep as soon as a frame leaves
+  // nothing still changing, so this is also how anything that alters what the
+  // sea canvas shows (a story spilled, dissolved or re-routed) asks for its
+  // one repaint.
   function startLoop() {
     if (!frameRef || loopRunning) return;
     loopRunning = true;
@@ -1975,12 +2087,16 @@ import {
     if (stage) stage.style.touchAction = view.zoom > 1.001 ? "none" : "pan-y";
     // Pan buttons, for anyone who cannot drag; only a zoomed map can pan.
     const panPad = document.querySelector(".pan-pad");
-    if (panPad) panPad.hidden = !(view.zoom > 1.001);
+    // …or one a very short window crops past the cover fit's own budget (a
+    // phone on its side), where zoom 1 already hides places above and below.
+    const overY = (mapH * view.zoom - vpH) / 2, overX = (mapW * view.zoom - vpW) / 2;
+    if (panPad) panPad.hidden = !(view.zoom > 1.001 || overX > 1 || overY > mapH * CROP_MAX / 2 + 1);
     reclusterFlat(false);
+    queueVeil();   // …but it can slide one under the header or a panel
     // Panning moves labels with the map and changes nothing about where they
     // fit; only a zoom does. Re-route when the tier flips or the zoom has
     // drifted past a step — debounced to one placement per frame.
-    if (tierFor(view.zoom) !== lastTier || Math.abs(view.zoom - lastPlaceZoom) > ZOOM_STEP) {
+    if (tierAt(view.zoom) !== lastTier || Math.abs(view.zoom - lastPlaceZoom) > ZOOM_STEP) {
       requestPlacement();
     }
   }
@@ -2338,6 +2454,9 @@ import {
     }
 
     function stir(c, r, amp) {
+      // Reduced motion: a still sea stays still. Nothing is put into the
+      // ripple field, so the frame loop has nothing to settle and can sleep.
+      if (REDUCED) return;
       c = Math.round(c); r = Math.round(r);
       const i = exOf(r, c);
       if (i < 0) return;
@@ -2587,6 +2706,7 @@ import {
     if (artOX) artCanvas.style.setProperty('left', -artOX + 'px');
     if (artOY) artCanvas.style.setProperty('top', -artOY + 'px');
     artCanvas.setAttribute('aria-hidden', 'true');
+    artCanvas.hidden = true;                 // until paintArt() has something to show
     zoomEl.appendChild(artCanvas);
     const actx = artCanvas.getContext('2d');
     actx.scale(adpr, adpr);
@@ -3134,6 +3254,32 @@ import {
     card.appendChild(cardLoc);
     card.appendChild(cardTag); card.appendChild(cardCoords); card.appendChild(cardCta);
     stage.appendChild(card);
+    /* Only the card's link takes the pointer (css/style.css): the body is
+       transparent to it, so a ring or a cluster the card happens to cover can
+       still be hovered and clicked, and a touch whose emulated hover raised the
+       card under the finger still lands on the ring it was aimed at. The card
+       therefore cannot learn from mouseenter that the pointer is resting on
+       it; it is told by geometry instead. */
+    let cardPtrIn = false, cardPtr = null;   // the mouse: on the card? where, last?
+    const overCard = (cx, cy) => {
+      if (!cardVisibleId) return false;
+      const r = card.getBoundingClientRect();
+      return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
+    };
+    listen("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const was = cardPtrIn;
+      cardPtr = { x: e.clientX, y: e.clientY };
+      cardPtrIn = overCard(e.clientX, e.clientY);
+      if (cardPtrIn && !was) clearTimeout(cardHideTimer);
+      // Off the card and not back on its own dot: the usual grace, then gone.
+      else if (was && !cardPtrIn && !(hoveredX && hoveredX.p.id === cardVisibleId)) scheduleHideCard();
+    }, { passive: true });
+    // A pointer that left the map altogether is not resting on anything.
+    viewport.addEventListener("pointerleave", () => {
+      cardPtr = null;
+      if (cardPtrIn) { cardPtrIn = false; scheduleHideCard(); }
+    }, { signal: buildListeners.signal });
     card.addEventListener("mouseenter", () => clearTimeout(cardHideTimer));
     card.addEventListener("mouseleave", () => scheduleHideCard());
     // Tabbing from a dot into its card's link keeps the card open.
@@ -3357,22 +3503,57 @@ import {
     }
 
     function positionCard(x) {
-      // The card is a child of the (untransformed) stage, so position it in
-      // stage/screen px, not map px. The marker's on-screen spot is toStage(pos).
-      // The flip and the clamp both use the card's real, measured width.
-      const sp = toStage(x.pos.x, x.pos.y);
-      const flip = sp.x > vpW - cardW - 40;
-      const left = Math.max(6, Math.min(vpW - cardW - 6,
-        flip ? sp.x - 16 - cardW : sp.x + 16));
-      /* Vertically the clamp is against the *hero*, not the stage. Under the
-         cover fit the stage runs cropY px above the top of the hero and as far
-         below it, so stage y and screen y differ by cropY and a card clamped to
-         [8, vpH - cardH - 8] in stage px would sit off the top of the screen. */
-      const top = cropY + Math.max(8,
-        Math.min(Math.max(8, vpH - cardH - 8), sp.y - cropY - 60));
-      card.style.left = left + "px";
-      card.style.top = top + "px";
-      card.dataset.side = flip ? "left" : "right";
+      /* The card is a child of the (untransformed) stage, but it is placed in
+         client px and converted at the end, because everything it has to stay
+         clear of is measured there: the hero's own edges (under the cover fit
+         the stage runs cropY px above the hero and as far below it, and on a
+         stacked layout it is wider than the hero as well) and the panels that
+         float over the map — the legend, the controls, the view switch, the
+         header's title and search. Those paint above the card, so a card under
+         one of them is a card with its text cut off.
+
+         Beside the dot, on the side with more room, a little above centre, is
+         still where it goes whenever that is free. Otherwise the other side and
+         the positions just above and just below each panel in the way are
+         tried, and the one that hides least and moves least wins. */
+      const sp = toStage(x.dx, x.dy);       // where the (nudged) dot is drawn
+      const sr = stage.getBoundingClientRect();
+      const hero = viewport.getBoundingClientRect();
+      const mx = sr.left + sp.x, my = sr.top + sp.y;
+      const minX = hero.left + 6, maxX = Math.max(minX, hero.right - cardW - 6);
+      const minY = hero.top + 8, maxY = Math.max(minY, hero.bottom - cardH - 8);
+      const PAD = 6, R = MARKER_PX / 2;
+      const boxes = chromeBoxes();
+      const preferLeft = mx > hero.right - cardW - 40;
+      const baseTop = Math.max(minY, Math.min(maxY, my - 60));
+      let best = null;
+      for (const left of [preferLeft, !preferLeft]) {
+        const cx = Math.max(minX, Math.min(maxX, left ? mx - 16 - cardW : mx + 16));
+        const tops = [baseTop];
+        for (const b of boxes) {
+          if (b.right + PAD <= cx || b.left - PAD >= cx + cardW) continue;
+          tops.push(Math.max(minY, Math.min(maxY, b.top - PAD - cardH)));
+          tops.push(Math.max(minY, Math.min(maxY, b.bottom + PAD)));
+        }
+        for (const cy of tops) {
+          let hidden = 0;
+          for (const b of boxes) {
+            const w = Math.min(cx + cardW, b.right + PAD) - Math.max(cx, b.left - PAD);
+            const h = Math.min(cy + cardH, b.bottom + PAD) - Math.max(cy, b.top - PAD);
+            if (w > 0 && h > 0) hidden += w * h;
+          }
+          // Never over its own dot; and a card that has left the dot's row is
+          // harder to reach, so it has to earn the move.
+          const onDot = mx + R > cx && mx - R < cx + cardW && my + R > cy && my - R < cy + cardH;
+          const away = my < cy ? cy - my : my > cy + cardH ? my - (cy + cardH) : 0;
+          const cost = hidden * 4 + (onDot ? 1e7 : 0) + (left !== preferLeft ? 24 : 0) +
+            Math.abs(cy - baseTop) + away * 3;
+          if (!best || cost < best.cost) best = { cost: cost, x: cx, y: cy, left: left };
+        }
+      }
+      card.style.left = (best.x - sr.left) + "px";
+      card.style.top = (best.y - sr.top) + "px";
+      card.dataset.side = best.left ? "left" : "right";
     }
     function showCard(x) {
       clearTimeout(cardHideTimer);
@@ -3410,9 +3591,15 @@ import {
       card.classList.add("is-visible");
     }
     // Leaving a dot gives the pointer a moment to reach its card's link.
+    // So does resting on the card itself, wherever on it the pointer is.
     function scheduleHideCard() {
       clearTimeout(cardHideTimer);
-      cardHideTimer = setTimeout(hideCard, 280);
+      // (Asked afresh when the grace runs out: the card may have been moved or
+      // replaced under a mouse that has not moved since.)
+      cardHideTimer = setTimeout(() => {
+        cardPtrIn = !!cardPtr && overCard(cardPtr.x, cardPtr.y);
+        if (!cardPtrIn) hideCard();
+      }, 280);
     }
     // A timed dismissal never yanks focus out of the card; a forced one
     // (Escape, a filter, the globe view) hands focus back to the page first.
@@ -3427,6 +3614,7 @@ import {
         restoringFocus = false;
       }
       cardVisibleId = null;
+      cardPtrIn = false;
       card.inert = true;
       card.classList.remove("is-visible");
     }
@@ -3549,8 +3737,22 @@ import {
       // these), and both light the same grid card.
       x.enter = enter;
       x.leave = leave;
-      m.addEventListener("mouseenter", enter);
-      m.addEventListener("mouseleave", leave);
+      /* A dot lying under another place's card answers the pointer now, and
+         the way from a dot to its card's link often crosses one. So a dot
+         entered through the open card waits a beat before taking the card
+         over: passing across it changes nothing, stopping on it does, and a
+         click opens it either way. */
+      let intent = 0;
+      m.addEventListener("mouseenter", (e) => {
+        clearTimeout(intent); intent = 0;
+        if (cardVisibleId && cardVisibleId !== p.id && overCard(e.clientX, e.clientY)) {
+          intent = setTimeout(() => { intent = 0; enter(); }, 140);
+        } else enter();
+      });
+      m.addEventListener("mouseleave", () => {
+        if (intent) { clearTimeout(intent); intent = 0; return; }
+        leave();
+      });
       m.addEventListener("focus", () => { if (!restoringFocus) enter(); });
       m.addEventListener("focus", () => revealInView(m));
       m.addEventListener("blur", leave);
@@ -3559,6 +3761,7 @@ import {
       // clicks were needed).
       m.addEventListener("click", (e) => {
         e.stopPropagation();
+        clearTimeout(intent); intent = 0;
         hideCard();
         const target = "#/place/" + encodeURIComponent(p.id);
         // A closed note keeps its hash, so reopening it re-runs the route.
@@ -3654,15 +3857,31 @@ import {
       if (best) {
         showRoute({ lat, lon }, best.id);
         userLabel.textContent = "You are here · nearest: " + best.name + " (" + fmtKm(bestD) + ")";
+        userLabel.classList.remove("is-error");   // a retry that worked
         userLabel.classList.add("is-visible");
       }
       placeUserMarker();
       // If reduced motion, keep it static (no CSS animation is fine).
     });
-    listen("atlas:locate-error", () => {
+    /* "Locate me" failed. The label beside the visitor's dot only exists after
+       a first success, so a first refusal used to say nothing at all: the
+       button flickered and went back. Without a dot the message goes in the
+       map's own transient pill (a status region, so it is announced too); with
+       one it stays beside the dot, and is repeated to the page's live region
+       because that label is hidden from assistive technology. js/app.js may
+       pass the GeolocationPositionError code as the event's detail. */
+    listen("atlas:locate-error", (e) => {
+      const code = e && e.detail && e.detail.code;
+      const msg = code === 1 ? "Location is blocked for this page — allow it in the browser and try again"
+        : code === 3 ? "Finding your location took too long — try again"
+        : "Couldn't get your location — allow it and try again";
       if (userLabel) {
-        userLabel.textContent = "Couldn't get your location — allow it and try again";
+        userLabel.textContent = msg;
         userLabel.classList.add("is-visible", "is-error");
+        const live = $("live-status");
+        if (live) live.textContent = msg;
+      } else {
+        showHint(msg, 5200);
       }
     });
 
@@ -3677,6 +3896,8 @@ import {
     refreshStageRect = refreshRect;
     refreshRect();
     listen("scroll", refreshRect, { passive: true, once: false });
+    // The header is fixed and the map scrolls beneath it.
+    listen("scroll", queueVeil, { passive: true });
 
     /* ---- The idle sea's own pointer contract --------------------------
        Any pointer movement dissolves the drifting sentences — except a movement
@@ -3735,7 +3956,12 @@ import {
       zoomTo(view.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), sx, sy);
     }, { passive: false });
     // Keyboard zoom for accessibility (buttons are also on the viewport).
+    // A focusable element needs a role and a name of its own: without them
+    // the stage was announced by its contents, forty marker glyphs in a row.
+    // The keys it takes are spelt out in the description it already had.
     stage.tabIndex = 0;
+    stage.setAttribute("role", "group");
+    stage.setAttribute("aria-label", "Flat map");
     stage.setAttribute("aria-describedby", "flat-instructions");
     const PAN_KEYS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
     stage.addEventListener("keydown", (e) => {
@@ -3970,11 +4196,17 @@ import {
     function frame(now) {
       const t = (now - waveT0) / 1000;
       if (!viewportVisible) { loopRunning = false; return; } // off-screen: suspended
+      // Behind an open field note: about fifteen frames a second. The wave
+      // clock is wall time, so the sea keeps its pace and only loses frames.
+      if (frameGapMs && now - lastFrameAt < frameGapMs) { animId = requestAnimationFrame(frame); return; }
+      lastFrameAt = now;
+      loopFrames++;
       // Spring step for the interactive ripple field, over the water cells
       // themselves rather than the whole grid: a quarter of the extended grid
       // is continent, and the open ocean cannot afford to visit it twice a
       // frame to be told so.
-      const NW = waterLen;
+      // (Reduced motion never stirs the field, so there is nothing to step.)
+      const NW = REDUCED ? 0 : waterLen;
       for (let w = 0; w < NW; w++) {
         const i = waterList[w];
         const n = nCount[i];
@@ -3997,7 +4229,7 @@ import {
          frames is most of the cost of the open ocean back for something nobody
          can see at 30 fps. The world grid is cleared and repainted every frame,
          which is why only the margin's rectangle is left standing. */
-      const farFrame = (marginOn && (++frameNo & 1) === 0) || !marginDrawn;
+      const farFrame = (marginOn && (++frameNo & 1) === 0) || !marginDrawn || REDUCED;
       if (farFrame) { sctx.clearRect(-OX, -OY, exW, exH); marginDrawn = true; }
       else sctx.clearRect(0, 0, mapW, mapH);
       const inkPalette = serifMode && serifPalette && serifPalette.usable ? serifPalette : null;
@@ -4150,6 +4382,17 @@ import {
       drawSeaText(sctx);
       // Drifting white clouds on top of the waves (fades out over Antarctica).
       drawClouds(t);
+      /* Reduced motion: the waves have no amplitude and the ripple field is
+         never stirred, so the only things a frame can change are the two
+         dissolve clocks stepSea() just advanced. Once they have arrived the
+         canvas is exactly what the next frame would paint, and the loop stops
+         rather than clear and repaint a still picture sixty times a second.
+         startLoop() wakes it for the next story. */
+      if (REDUCED && seaAlpha === seaTarget && idleAlpha === idleTarget &&
+          idleAlpha <= 0 && !idleRunning) {
+        loopRunning = false; animId = 0;
+        return;
+      }
       animId = requestAnimationFrame(frame);
     }
     frameRef = frame;
@@ -4245,14 +4488,18 @@ import {
     // the sea continues exactly where it left off (no jump on resume). Saves
     // CPU for the rest of the page.
     // The globe view (js/views.js) covers the stage; it counts as off-screen.
+    // So does the reader (js/reader.js), an opaque full-window overlay.
     let onScreen = true, flatShown = section.dataset.view !== "globe";
     let motionPaused = document.documentElement.dataset.motion === "paused";
+    let covered = document.body.classList.contains("is-reading");
     function setLive() {
-      const visible = onScreen && flatShown && !motionPaused;
+      const visible = onScreen && flatShown && !motionPaused && !covered;
       viewportVisible = visible;
       if (visible) {
         if (!frameRef) return;
-        if (REDUCED) return; // static map: nothing to restart
+        // Reduced motion: no ambient ripples, but one frame to repaint whatever
+        // was asked for while the map was away (the loop then stops itself).
+        if (REDUCED) { startLoop(); return; }
         if (ambientTimer === null) {
           ambientTimer = setInterval(() => {
             const i = waterList[(Math.random() * waterLen) | 0];
@@ -4284,7 +4531,26 @@ import {
         setLive();
       }, { threshold: 0.02 }).observe(viewport);
     }
-    if (!flatShown || motionPaused) setLive();
+    if (typeof MutationObserver === "function") {
+      // The reader announces itself only as a class on <body>.
+      new MutationObserver(() => {
+        const now = document.body.classList.contains("is-reading");
+        if (now === covered) return;
+        covered = now;
+        setLive();
+      }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+      // The field note is a modal dialog over a blurred backdrop: the place's
+      // story stays on the water behind it, so the loop keeps running, but at
+      // a quarter of the cadence — every frame of the sea is a re-blur of the
+      // whole window.
+      const noteDialog = $("place-dialog");
+      if (noteDialog) {
+        const sync = () => { frameGapMs = noteDialog.open ? 62 : 0; };
+        new MutationObserver(sync).observe(noteDialog, { attributes: true, attributeFilter: ["open"] });
+        sync();
+      }
+    }
+    if (!flatShown || motionPaused || covered) setLive();
 
     // ---- Map controls: zoom in/out, reset (#16). The "Locate me" button is
     // owned by app.js (it runs geolocation); map.js only reacts to its events.

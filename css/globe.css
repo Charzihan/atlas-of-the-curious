@@ -77,6 +77,12 @@
   outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
+/* Under the globe the flat stage keeps its layout box (js/map.js still
+   measures it) but is not painted, and its marker loops stop: four map-size
+   canvases and forty pulsing rings are not composited beneath an opaque view. */
+#text-atlas[data-view="globe"] .map-stage { visibility: hidden; }
+#text-atlas[data-view="globe"] .map-marker,
+#text-atlas[data-view="globe"] .map-marker-ring { animation: none; }
 /* Paused motion stills the CSS loops of both projections too. */
 :root[data-motion="paused"] .map-marker,
 :root[data-motion="paused"] .map-marker-ring,
@@ -528,6 +534,15 @@
   body.atlas-full .header-inner { max-width: none; padding-left: 26px; padding-right: 26px; }
   body.atlas-full #text-atlas .atlas-overlay { display: none; }
   body.atlas-full .atlas-frame { height: max(560px, 100vh); height: max(560px, 100dvh); }
+  /* Flat map: a short scrim under the floating header. In a short window the
+     cover fit carries land up behind the title and the search, and a zoomed
+     map carries anything there; this gives them ground either way. It sits
+     over the map and under every control, and takes no pointer. */
+  body.atlas-full #text-atlas:not([data-view="globe"]) .map-viewport::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 116px;
+    background: linear-gradient(rgba(9, 13, 28, 0.9), rgba(9, 13, 28, 0.62) 46%, rgba(9, 13, 28, 0));
+    pointer-events: none; z-index: 8;
+  }
   /* Below the floating header, so the switch and the filter never meet it. */
   body.atlas-full .view-tools { top: 84px; }
   body.atlas-full .atlas-filter { top: 84px; }

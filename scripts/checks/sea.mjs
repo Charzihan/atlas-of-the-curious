@@ -392,6 +392,15 @@ async function visitSea(browser, origin, options) {
 async function visitNeverIdle(browser, origin, viewport, options) {
   const { context, page, errors } = await openMap(browser, origin, viewport, options);
   try {
+    // An untouched map, a second apart: under reduced motion the frame loop
+    // must have put itself to sleep, so the count cannot have moved.
+    const loop = [];
+    if (options.reducedMotion === "reduce") {
+      await page.waitForTimeout(1000);
+      loop.push(await page.evaluate(() => window.ATLAS_MAP_DEBUG.loop()));
+      await page.waitForTimeout(1000);
+      loop.push(await page.evaluate(() => window.ATLAS_MAP_DEBUG.loop()));
+    }
     const state = await page.evaluate(() => {
       const D = window.ATLAS_MAP_DEBUG;
       const started = D.startIdle();
@@ -407,7 +416,7 @@ async function visitNeverIdle(browser, origin, viewport, options) {
       sentences: window.ATLAS_MAP_DEBUG.idleSentences().length,
       check: window.ATLAS_MAP_DEBUG.checkSeaText()
     }));
-    return { state, later, errors };
+    return { state, later, loop, errors };
   } finally {
     await context.close();
   }
@@ -589,6 +598,16 @@ function reportNeverIdle(label, res, fail, why) {
   }
   if (res.later.sentences || res.later.check.idleLines) {
     fail(`${label} ${res.later.sentences} sentence(s) drifted even though ${why}`);
+  }
+  if (res.loop.length === 2) {
+    const [a, b] = res.loop;
+    console.log(`${label.padEnd(22)} frame loop ${b.running ? "running" : "asleep"} on a still map, ` +
+      `${b.frames - a.frames} frame(s) in a second`);
+    if (b.running || b.frames !== a.frames || a.frames < 1) {
+      fail(`${label} the frame loop kept running on a still map ` +
+        `(${a.frames} -> ${b.frames} frames, running: ${b.running})`);
+    }
+    if (!res.later.check.cells) fail(`${label} the story asked for after the loop slept was not painted`);
   }
   for (const e of res.errors) console.error(`  error: ${e}`);
   if (res.errors.length) fail(`${label} logged ${res.errors.length} console/page error(s)`);
