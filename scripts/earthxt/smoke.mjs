@@ -243,6 +243,17 @@ try {
   const beforeWheel = (await snapshot()).distance;
   await page.mouse.wheel(0, -250); await settled();
   assert.ok((await snapshot()).distance < beforeWheel);
+  // A zoom target a hair from the camera (the last ratio of a two-finger
+  // turn) is reached exactly, so the frame loop can go back to sleep.
+  const arrived = () => page.waitForFunction(() => EARTHXT_DEBUG.snapshot().distance === EARTHXT_DEBUG.snapshot().targetDistance, null, { timeout: 5000 });
+  await arrived();
+  const hair = await page.evaluate(() => {
+    document.getElementById('globe').dispatchEvent(new WheelEvent('wheel', { deltaY: -0.003, bubbles: true, cancelable: true }));
+    const { distance, targetDistance } = EARTHXT_DEBUG.snapshot();
+    return Math.abs(distance - targetDistance);
+  });
+  assert.ok(hair > 0 && hair <= 0.00001, `the tiny wheel step moved the target by ${hair}`);
+  await arrived().catch(() => assert.fail('a zoom target within 0.00001 of the camera is never reached'));
   for (const lod of [1, 2, 0]) {
     await page.locator(`[data-level="${lod}"]`).click(); await settled();
     assert.equal((await snapshot()).lod, lod);

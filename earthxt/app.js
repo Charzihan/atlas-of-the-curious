@@ -189,9 +189,11 @@ function frame(time) {
     state.longitude = wrapLongitude(state.longitude + dt * 1.6);
     dirty = true;
   }
-  if (Math.abs(state.distance - state.targetDistance) > 0.00001) {
+  if (state.distance !== state.targetDistance) {
+    // Ease toward the target and arrive exactly: a target a hair away (the
+    // last ratio of a two-finger turn) must not keep the loop awake.
     state.distance += (state.targetDistance - state.distance) * (1 - Math.exp(-dt * 12));
-    if (Math.abs(state.distance - state.targetDistance) < 0.00001) state.distance = state.targetDistance;
+    if (Math.abs(state.distance - state.targetDistance) <= 0.00001) state.distance = state.targetDistance;
     dirty = true;
   }
   const nextLevel = selectLOD(distanceToZoom(state.distance), level);
