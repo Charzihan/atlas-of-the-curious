@@ -1770,7 +1770,7 @@ dialog::backdrop {
 
 .map-art-inset { position: absolute; z-index: 7; }
 
-.dialog-map-actions[hidden], .map-art-inset[hidden] { display: none; }
+.dialog-map-actions[hidden], .map-art-inset[hidden], .map-art[hidden] { display: none; }
 
 .dialog-globe { display: inline-block; font: var(--font-card-link); line-height: var(--lh-card-link); color: var(--gold); margin: 0 0 8px; }
 .dialog-globe:hover { text-decoration: underline; }

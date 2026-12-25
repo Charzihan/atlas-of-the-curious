@@ -1872,6 +1872,10 @@ import {
     const ctx = artCanvas.getContext('2d');
     ctx.clearRect(-artOX, -artOY, artW, artH);
     if (artInset) artInset.hidden = !artResult?.box;
+    // Empty unless a country or a route is being read on the map — which is
+    // nearly always — and an empty canvas the size of the sea is still a layer
+    // the compositor blends every frame. Out of the tree until it has ink.
+    artCanvas.hidden = !artResult;
     if (!artResult) return;
     const out = artResult;
     if (out.box && artInset) {
@@ -2673,6 +2677,7 @@ import {
     if (artOX) artCanvas.style.setProperty('left', -artOX + 'px');
     if (artOY) artCanvas.style.setProperty('top', -artOY + 'px');
     artCanvas.setAttribute('aria-hidden', 'true');
+    artCanvas.hidden = true;                 // until paintArt() has something to show
     zoomEl.appendChild(artCanvas);
     const actx = artCanvas.getContext('2d');
     actx.scale(adpr, adpr);
