@@ -78,7 +78,7 @@
       tagline: "A cathedral of banded stone beneath turquoise water.",
       story: "On the Chilean shore of South America’s largest lake, freshwater waves have spent thousands of years dissolving and sculpting the marble into caverns. The water itself is the light source: turquoise light filters through the surface and plays across walls banded in green, blue, and white, making the whole cave look like a stained-glass window that slowly moves with the wind.",
       fact: "The caves’ colour shifts through the day with the sun’s angle; at dawn the walls glow pale blue, and by midday they turn deep emerald.",
-      coordinates: "46.403° S, 72.800° W",
+      coordinates: "46.659° S, 72.628° W",
       bestTime: "Oct–Mar (Chilean summer), when light reaches deepest",
       nearestCity: "Puerto Natales (≈ 110 km)"
     },
@@ -128,7 +128,7 @@
       tagline: "A 100-metre-deep hole in the reef that glows sapphire from above.",
       story: "A natural sinkhole in the coral reef, 30 metres across and over 100 metres deep. From the surface it looks like a perfect blue eye; from underwater, a tunnel runs at 55 metres and opens into a vast cavern. It is one of the world’s most famous — and most feared — dive sites: the current and the depth make it lethal for the unprepared.",
       fact: "The Blue Hole was the site of the 1960s 'Blue Hole' expedition led by Jacques Cousteau, which established its depth and mapped its interior.",
-      coordinates: "28.544° N, 34.555° E",
+      coordinates: "28.572° N, 34.537° E",
       bestTime: "May–Sept, when visibility is best and the water is warm",
       nearestCity: "Dahab (itself) / Sharm el-Sheikh (≈ 90 km)"
     },
@@ -260,7 +260,7 @@
       tagline: "The most biodiverse hectare of forest on Earth.",
       story: "A corner of the eastern Amazon so rich in life that ecologists have called it the most biodiverse place on the planet: over 6,000 species of butterflies, 600+ bird species, and a single hectare of forest that can hold more tree species than an entire European country. The river itself is a highway for pink river dolphins, caimans, and the giant otter.",
       fact: "Yasuní is also home to at least four isolated indigenous groups who have had no outside contact — their territory is legally protected so they can remain so.",
-      coordinates: "0.500° S, 75.300° W",
+      coordinates: "1.083° S, 75.917° W",
       bestTime: "Dry season (Dec–May), though it is a true rainforest year-round",
       nearestCity: "Puyo or Quito (≈ 200–350 km)"
     },
@@ -276,7 +276,7 @@
       tagline: "A row of 800-year-old bottle trees lining a dead riverbed.",
       story: "A stretch of road lined with giant baobabs, some over 800 years old and 20 metres tall, their trunks up to 9 metres in diameter. They line the bed of a river that no longer flows, and the trees have been here long enough that the local Antandroy people wove them into their origin myths. At sunset the silhouettes look like giants standing watch over a vanished river.",
       fact: "Baobabs store up to 120,000 litres of water in their trunks — enough to survive years of drought, and enough to water a village.",
-      coordinates: "23.140° S, 43.500° E",
+      coordinates: "20.250° S, 44.419° E",
       bestTime: "May–Oct (dry season), for the clearest light and sunsets",
       nearestCity: "Morondava (≈ 35 km)"
     },
@@ -342,7 +342,7 @@
       tagline: "The longest glacier outside the polar regions — 63 kilometres of moving ice.",
       story: "Baltoro is the longest glacier in the world outside Antarctica and Greenland, stretching 63 kilometres from the Karakoram peaks down to the Indus river. It is also the starting point for most expeditions to K2, the second-highest mountain on Earth, which rises 6,000 metres above the glacier’s surface. The glacier itself is a landscape of seracs, crevasses, and blue ice that changes shape with every season.",
       fact: "Baltoro was first surveyed in 1892 by the Austrian explorer Eduard von Schwanbaur, who was one of the first non-local Europeans to walk its full length.",
-      coordinates: "35.800° N, 76.500° E",
+      coordinates: "35.736° N, 76.381° E",
       bestTime: "Jun–Sept, the trekking and climbing season",
       nearestCity: "Skardu (≈ 100 km)"
     },
@@ -474,7 +474,7 @@
       tagline: "A 900-year-old maze of 9,000 streets, with no cars, no roads, and no map that works.",
       story: "The Fez el-Bali medina is the largest car-free urban area in the world, and the oldest continuously inhabited city in Morocco. It has been expanding organically for over 900 years, with streets narrowing and doubling back until they form a maze that no single person can fully navigate. The medina is home to the Al-Qarawiyyin mosque, founded in 859, which is the oldest continuously operating university in the world. Getting lost is not a failure here — it is the point.",
       fact: "The Al-Qarawiyyin mosque and madrasa, founded by Fatima al-Fihri in 859, is recognised by UNESCO as the oldest surviving institution of higher learning in the world.",
-      coordinates: "34.061° N, -4.979° E",
+      coordinates: "34.061° N, 4.979° W",
       bestTime: "March–May and September–October, when the desert heat and cold are both avoided",
       nearestCity: "Itself (Fez, one of Morocco's four imperial cities)"
     },
