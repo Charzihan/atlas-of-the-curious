@@ -4,9 +4,11 @@
    the control bar, the legend and the place dialog; only one draws at a time.
 
    The view follows the URL: #/globe and #/globe/place/<id> open the globe,
-   the switch buttons push those hashes, and Back from a globe hash returns to
-   the flat map. #/place/<id> (the field-note dialog) keeps whichever view is
-   showing, so a globe marker opens its note over the globe. */
+   the Globe button pushes #/globe, and Back from a globe hash returns to
+   the flat map. The Flat button goes back to the entry the Globe button left
+   when that is still the previous one, so switching to and fro does not grow
+   the history. #/place/<id> (the field-note dialog) and #/read/<id> keep
+   whichever view is showing, so a globe marker opens its note over the globe. */
 
 const section = document.getElementById("text-atlas");
 const globeView = document.getElementById("globe-view");
@@ -61,9 +63,24 @@ if (section && globeView) {
       const target = button.dataset.viewTarget;
       if (target === view) return;
       // A globe hash change switches the view itself (see below).
-      if (target === "globe") location.hash = "#/globe";
-      else if (isGlobeHash(location.hash)) location.hash = "#/";
-      else setView("flat");
+      if (target === "globe") {
+        // Pushed with a mark, so the Flat button knows the entry behind this
+        // one is the flat page it came from.
+        const from = location.href;
+        try {
+          history.pushState({ atlasFromFlat: true }, "", location.pathname + location.search + "#/globe");
+          window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: from, newURL: location.href }));
+        } catch (error) { location.hash = "#/globe"; }
+      } else if (isGlobeHash(location.hash)) {
+        if (history.state && history.state.atlasFromFlat) history.back();
+        else {
+          const from = location.href;
+          try {
+            history.replaceState(null, "", location.pathname + location.search + "#/");
+            window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: from, newURL: location.href }));
+          } catch (error) { location.hash = "#/"; }
+        }
+      } else setView("flat");
     });
   }
 

@@ -50,6 +50,26 @@
   function hashForPlace(id) { return "#/place/" + encodeURIComponent(id); }
   function hashForRead(id) { return "#/read/" + encodeURIComponent(id); }
 
+  // The hash says what is on screen. Where the page arrives at a state without
+  // a navigation (a note stepped to, a note closed) the current history entry
+  // is rewritten rather than a new one pushed, so Back never replays a close.
+  // The base route is the view that is showing: the globe keeps "#/globe".
+  function baseHash() {
+    var atlas = $("text-atlas");
+    return atlas && atlas.getAttribute("data-view") === "globe" ? "#/globe" : "#/";
+  }
+  // replaceState fires no hashchange, and the map, the globe and the view
+  // switch all follow that event: `announce` tells them the route has moved.
+  function replaceHash(hash, announce) {
+    if (location.hash === hash) return;
+    var oldURL = location.href;
+    try { history.replaceState(history.state, "", location.pathname + location.search + hash); }
+    catch (e) { return; /* file:// — the URL just lags */ }
+    if (announce && typeof window.HashChangeEvent === "function") {
+      window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: oldURL, newURL: location.href }));
+    }
+  }
+
   // FNV-1a hash — deterministic, cheap, no dependencies.
   function fnv1a(str) {
     var h = 0x811c9dc5;
@@ -109,7 +129,7 @@
     if (state.category !== "all") u.searchParams.set("cat", state.category);
     if (state.sort !== "featured") u.searchParams.set("sort", state.sort);
     var hash = location.hash || "#/";
-    try { history.replaceState(null, "", u.pathname + u.search + hash); }
+    try { history.replaceState(history.state, "", u.pathname + u.search + hash); }
     catch (e) { /* file:// — ignore */ }
   }
   function restoreStateFromUrl() {
@@ -1249,11 +1269,13 @@
   }
 
   function stepDialog(dir) {
+    // js/dialog.js moves the hash to the note it steps to itself.
     if (DLG) { DLG.step(dir); return; }
     var list = visiblePlaces();
     if (!list.length) return;
     dialogIndex = (dialogIndex + dir + list.length) % list.length;
     openDialogPlain(list[dialogIndex].id);
+    replaceHash(hashForPlace(list[dialogIndex].id), false);
   }
 
   // The pre-Phase-3 rendering: one paragraph, no spread. Kept verbatim so the
@@ -1293,8 +1315,9 @@
     }
   }
 
-  // One way to open a field note. A closed note keeps its hash, so asking for
-  // the same place again would change nothing: route it directly instead.
+  // One way to open a field note. Closing a note leaves its route (see the
+  // dialog's "close" listener below), so this is normally a plain navigation;
+  // asking for the hash already in the address bar routes it directly.
   function openPlace(id) {
     var target = hashForPlace(id);
     if (location.hash === target) route();
@@ -1454,6 +1477,14 @@
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === "ArrowLeft") stepDialog(-1);
     if (e.key === "ArrowRight") stepDialog(1);
+  });
+
+  // However a note closes (the ✕, the backdrop, Escape, a phone's back
+  // gesture), the page leaves its route: the address bar, a reload and "Copy
+  // link" then agree with what is shown, and the map drops the story it was
+  // reading for that note. A close that route() made itself has already left.
+  dialog.addEventListener("close", function () {
+    if (/^#\/place\//.test(location.hash || "")) replaceHash(baseHash(), true);
   });
 
   window.addEventListener("hashchange", route);

@@ -574,8 +574,16 @@ function boot(win, doc) {
     }
     lastFocus = null;
     // Leaving the route is what closes the reader, so a close from inside
-    // (Escape, the ✕) has to leave the route too.
-    if (/^#\/read\//.test(win.location.hash || "")) win.location.hash = "#/";
+    // (Escape, the ✕) has to leave the route too: back to the view that is
+    // showing underneath, in the same history entry, so Back does not reopen
+    // the book and a reload keeps the globe.
+    if (/^#\/read\//.test(win.location.hash || "")) {
+      const atlas = doc.getElementById("text-atlas");
+      const base = atlas && atlas.dataset.view === "globe" ? "#/globe" : "#/";
+      try {
+        win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + base);
+      } catch (e) { win.location.hash = base; }
+    }
   }
 
   /* ---- Keyboard and pointer ---------------------------------------- */

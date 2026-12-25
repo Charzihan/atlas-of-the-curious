@@ -1212,6 +1212,9 @@ function boot(win, doc) {
     index = (index + dir + list.length) % list.length;
     const place = list[index];
     if (!place) return;
+    // The address follows the note being read. Rewritten in place: stepping
+    // through forty notes is not forty Back presses.
+    if (dialog.open) replaceRoute("#/place/" + encodeURIComponent(place.id), false);
     if (!geom.read) readGeometry();
 
     const animate = flag("dialogAnimate") && !reduced() && dialog.open &&
@@ -1294,9 +1297,22 @@ function boot(win, doc) {
     const option = doc.createElement('option'); option.value = p.id; option.textContent = p.name;
     routeSelect.appendChild(option);
   }
+  // Rewrites the current history entry's hash. replaceState fires no
+  // hashchange, which the map and the view switch follow, so `announce`
+  // dispatches one for them.
+  function replaceRoute(hash, announce) {
+    if (win.location.hash === hash) return;
+    const oldURL = win.location.href;
+    try { win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + hash); }
+    catch (e) { return; /* file:// — the URL just lags */ }
+    if (announce && typeof win.HashChangeEvent === "function") {
+      win.dispatchEvent(new win.HashChangeEvent("hashchange", { oldURL, newURL: win.location.href }));
+    }
+  }
   function revealMap(event, detail) {
     close();
-    win.location.hash = '#/';
+    // Readings are drawn on the flat map, so the route is the flat one.
+    replaceRoute('#/', true);
     win.dispatchEvent(new win.CustomEvent(event, { detail }));
     doc.getElementById('text-atlas')?.scrollIntoView({ behavior: 'instant' });
     doc.getElementById('map-art-clear')?.focus({ preventScroll: true });
