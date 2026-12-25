@@ -756,6 +756,23 @@ dialog::backdrop {
    is. (The glyphs themselves live on the canvas; see "The living sea".) */
 .map-stage[data-sea-hover="true"] { cursor: pointer; }
 
+/* The one line the hero shows when the flat map could not be drawn
+   (js/map-fallback.js). Quiet, centred, and out of the globe's way. */
+.map-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--ink-dim);
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+#text-atlas[data-view="globe"] .map-fallback { display: none; }
+
 /* The pan/zoom unit. Sized mapW×mapH by map.js and transformed as one (scale
    about centre + translate). The base/sea/cloud/marker layers are absolute
    children that fill it, so they all move together. --zoom (set inline) is

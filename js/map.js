@@ -32,6 +32,7 @@ import { wheelZooms } from "./gesture-hint.js";
 import { routeToNearest } from "./nearest-target.js";
 import { createSeaEngine, IDLE_MAX_SENTENCES } from "./sea.js";
 import { createMapArtEngine, COUNTRY_MARKER } from "./map-art.js";
+import { showMapUnavailable } from "./map-fallback.js";
 import { generateCloud, generateCloudSet } from "./clouds.js";
 import {
   buildFlowField, createStaticFlow, currentsSummary,
@@ -48,13 +49,16 @@ import {
 
   const section = $("text-atlas");
   const viewport = section && section.querySelector(".map-viewport");
-  if (!section || !viewport || !DATA.places.length) return;
+  // Nothing to draw from (js/data.js or js/landmap.js did not arrive): say so
+  // in the hero rather than leave an empty panel. See js/map-fallback.js.
+  if (!section || !viewport) return;
+  if (!DATA.places.length) { showMapUnavailable(); return; }
 
   const isMobile = (typeof window.matchMedia === "function") &&
     window.matchMedia("(max-width: 640px)").matches;
   const PALETTE = (MAPS && MAPS.palette) || null;
   const MAP = (MAPS && (isMobile ? MAPS.mobile : MAPS.desktop)) || null;
-  if (!MAP || !PALETTE || !MAP.glyphs || !MAP.glyphs.length) return;
+  if (!MAP || !PALETTE || !MAP.glyphs || !MAP.glyphs.length) { showMapUnavailable(); return; }
 
   const COLS = MAP.cols;
   const ROWS = MAP.rows;
