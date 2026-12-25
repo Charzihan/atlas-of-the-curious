@@ -3766,9 +3766,9 @@ import {
         clearTimeout(intent); intent = 0;
         hideCard();
         const target = "#/place/" + encodeURIComponent(p.id);
-        // A closed note keeps its hash, so reopening it re-runs the route.
+        // A note that closes leaves its route (js/dialog.js), so the hash is
+        // never already this one while the dot can be clicked.
         if (location.hash !== target) location.hash = target;
-        else window.dispatchEvent(new HashChangeEvent("hashchange"));
       });
     }
     clusterEls = [];
