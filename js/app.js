@@ -1165,12 +1165,37 @@
     setCategory("all");
   };
 
+  // --- Counts in the page's copy -------------------------------------------
+  // Every number the static copy states comes from the dataset, written once:
+  // the hero statistic, and each element marked data-place-count (the brand's
+  // line, the daily pick's label, the corner key's link, the map's label).
+  // A country field can name two ("Poland / Belarus") or carry a note in
+  // parentheses ("Malaysia (Borneo)"); each country is counted once.
+  function countryCount() {
+    var seen = new Set();
+    DATA.places.forEach(function (p) {
+      String(p.country || "").replace(/\s*\([^)]*\)/g, "").split(/\s*\/\s*/).forEach(function (c) {
+        if (c.trim()) seen.add(c.trim());
+      });
+    });
+    return seen.size;
+  }
+  function writeCopyCounts() {
+    var n = DATA.places.length;
+    placeCount.textContent = n + " places in " + countryCount() + " countries, " +
+      DATA.categories.length + " kinds of wonder";
+    Array.prototype.forEach.call(document.querySelectorAll("[data-place-count]"), function (el) {
+      if (el.hasAttribute("aria-label")) {
+        el.setAttribute("aria-label", el.getAttribute("aria-label").replace(/\d+(?= marked places)/, String(n)));
+      } else el.textContent = String(n);
+    });
+  }
+
   // --- Rendering ---------------------------------------------------------
   var firstLayout = true;
 
   function render() {
     var places = visiblePlaces();
-    placeCount.textContent = DATA.places.length + " wonders, " + DATA.categories.length + " regions of wonder";
     resultsStatus.textContent = places.length
       ? "Showing " + places.length + " of " + DATA.places.length + " places."
       : "No results.";
@@ -1682,12 +1707,12 @@
   searchInput.value = state.query;
   sortSelect.value = state.sort;
   if (state.sort === "distance" && !state.userLoc) sortSelect.value = "featured"; // no fix yet
+  writeCopyCounts();       // before the chrome is measured: it sets the lede's length
   setupReveal();
   registerCardText();
   readViewport();
   CHROME = readChrome();   // the one and only chrome measurement pass
   fitHero();
-  placeCount.textContent = DATA.places.length + " wonders across " + new Set(DATA.places.map(function (p) { return p.country; })).size + " countries";
   renderChips();
   renderDaily();
   render();

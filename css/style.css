@@ -659,10 +659,11 @@ dialog::backdrop {
 .footer-note { font-family: Verdana, Geneva, sans-serif; font-size: 0.72rem; }
 
 .noscript {
-  padding: 20px; margin: 20px 0;
+  padding: 16px 20px; margin: 20px;
   border: 1px solid var(--gold); border-radius: var(--radius);
   color: var(--gold);
 }
+.noscript a { color: inherit; }
 
 /* ---------- Text Atlas (full-screen hero: character-grid world map) ---------- */
 .atlas {
