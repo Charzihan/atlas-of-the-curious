@@ -1103,6 +1103,12 @@ dialog::backdrop {
   transition: border-color 0.15s, color 0.15s, background 0.15s;
   white-space: nowrap;
 }
+/* Floating over the full-screen map (css/globe.css): near-solid ground, no
+   blur to redo with every frame of sea. :where() keeps this as weak as the
+   base rule, so the hover, pressed and grouped states below still apply. */
+@media (min-width: 1100px) {
+  :where(body.atlas-full) .map-btn { background: rgba(9, 13, 28, 0.95); backdrop-filter: none; }
+}
 .map-btn:hover, .map-btn:focus-visible {
   border-color: var(--gold);
   color: var(--gold);

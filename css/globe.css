@@ -640,6 +640,15 @@
   }
   body.atlas-full .atlas-more:hover { text-decoration: underline; }
   body.atlas-full .atlas-more:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+  /* The floating controls lie over a map that moves, and a blurred backdrop
+     is worked out again with every frame of sea under it. They stand on
+     near-solid ground instead, which also keeps the characters underneath
+     from showing through the labels. (css/style.css does the same for
+     .map-btn, next to its base rule.) */
+  body.atlas-full :is(.atlas-foot, .view-switch, .motion-btn, .lod-switch, .turn-pad, .atlas-filter) {
+    background-color: rgba(9, 13, 28, 0.95);
+    backdrop-filter: none;
+  }
   /* The floating header has no ground of its own: only the brand and the
      search field take the pointer. Between and beside them a click belongs
      to the map, where a short window carries Iceland's and Norway's rings. */
