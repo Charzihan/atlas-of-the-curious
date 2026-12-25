@@ -913,6 +913,29 @@ dialog::backdrop {
   z-index: 8;
 }
 
+/* `transform` carries the zoom counter-scale, and js/map.js changes --zoom on
+   every zoom step — so a transition on `transform` restarted on all forty
+   markers at each step. Where the individual transform properties exist, the
+   centring moves to `translate`, the hover emphasis and the entrance to
+   `scale` (which composes about the same centre), and only `scale`
+   transitions; `transform` is left holding the counter-scale alone and just
+   follows the zoom. Older browsers keep the rules above as they were. */
+@supports (scale: 1) and (translate: 0px) {
+  .map-marker {
+    translate: -50% -50%;
+    transform: scale(calc(1 / var(--zoom, 1)));
+    transition: scale 0.15s ease, box-shadow 0.15s ease;
+  }
+  .map-marker:hover, .map-marker:focus-visible, .map-marker.is-hot {
+    transform: scale(calc(1 / var(--zoom, 1)));
+    scale: 1.4;
+  }
+  @keyframes marker-in {
+    from { opacity: 0; scale: 0.4; }
+    to   { opacity: 1; scale: 1; }
+  }
+}
+
 /* Marker hidden by an active search / category filter. It stays in the DOM
    (the dot's position is the answer) but reads as background noise. */
 .map-marker.is-dimmed {
