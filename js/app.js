@@ -1434,8 +1434,12 @@
     if (id) sharePlace(id);
   });
 
-  // Clicking the dialog backdrop (the <dialog> itself, not its contents) closes it.
+  // Clicking the dialog backdrop closes it. A backdrop click targets the
+  // <dialog> itself and lands outside its box; a keyboard "click" on a button
+  // inside (Enter, Space, a screen reader's activate) reports 0,0 and must
+  // never be mistaken for one.
   dialog.addEventListener("click", function (e) {
+    if (e.target !== dialog || e.detail === 0) return;
     var r = dialog.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
       closeDialog();
