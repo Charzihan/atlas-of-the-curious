@@ -155,16 +155,16 @@
       name: "The Libyan Glass Desert",
       nativeName: "صحراء الزجاج الليبي",
       nativeLang: "ar",
-      country: "Libya",
-      region: "Western Sahara, near the Egyptian border",
+      country: "Egypt / Libya",
+      region: "Great Sand Sea, on the Egypt–Libya border",
       category: "desert",
       symbol: "✧",
-      tagline: "Dunes of natural glass, fused by a 29,000-year-old impact.",
-      story: "About 29,000 years ago a meteorite struck this stretch of sand with enough energy to flash-melt the silica into glass. Wind and sand have since ground the glass into millions of translucent shards, so the dunes sparkle like crushed diamonds and will slice anything that crosses them barefoot. It is one of the few places on Earth where you can walk on a field of natural meteorite glass.",
-      fact: "The glass, called 'Libyan desert glass', was already being used for flint-like cutting tools 30,000 years ago — among the earliest human use of meteorite material.",
-      coordinates: "24.779° N, 21.223° E",
+      tagline: "Natural yellow glass, fused from desert sand 29 million years ago.",
+      story: "About 29 million years ago something — most likely a meteorite impact, though no crater has ever been found — flash-melted this stretch of sand into glass. Wind and sand have polished the pieces ever since, and pale yellow, translucent fragments still lie scattered in the flat corridors between the long dunes of the Great Sand Sea. It is one of the few places on Earth where you can walk across a field of natural impact glass.",
+      fact: "The glass, called 'Libyan desert glass', was knapped into cutting tools in the Pleistocene, and a piece of it was set in a pendant found in Tutankhamun’s tomb.",
+      coordinates: "25.283° N, 25.550° E",
       bestTime: "Oct–Mar, when the desert is cool enough to cross",
-      nearestCity: "Sebha (≈ 250 km)"
+      nearestCity: "Kufra, Libya (≈ 260 km)"
     },
     {
       id: "valley-of-the-moons",
