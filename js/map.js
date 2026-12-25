@@ -335,6 +335,21 @@ import {
   // name and the grid is far too small to route into.
   const LABELS_ON = !isMobile && FLAGS.labels && !!ROLE_LABEL;
   const OCEAN_ON = !isMobile && FLAGS.oceanLabels && !!ROLE_OCEAN;
+  /* A name is set on grid rows at a constant size on screen, so it needs a row
+     at least about as tall as its own type. Above an 8px cell that is always
+     so; a stacked layout's smaller cells (see PX_MIN) make rows of 5 or 6px,
+     where two lines of a name would be printed half over each other. So place
+     names wait for the zoom at which a row holds a line (tierAt()), and a sea
+     name that only fits as a two-line stack is held back until then
+     (veilLabels()). */
+  const pxOfRole = (role) => { const m = role && /(\d*\.?\d+)px/.exec(role.font); return m ? parseFloat(m[1]) : 0; };
+  const LABEL_PX = pxOfRole(ROLE_LABEL), OCEAN_PX = pxOfRole(ROLE_OCEAN);
+  const ROW_FITS = 0.85;            // of the type size; the rest is leading it can lose
+  function tierAt(z) {
+    if (!LABELS_ON) return 0;
+    const tier = tierFor(z);
+    return tier > 0 && LINEH * z < LABEL_PX * ROW_FITS ? 0 : tier;
+  }
 
   // Zoom tiers, the routing budgets and the anchor search live in js/labels.js
   // now (TIER_NAME_Z / TIER_TAG_Z / TAG_MAX_LINES are imported above).
@@ -697,8 +712,12 @@ import {
       if (on) n++;
       if (entry.el.classList.contains("is-veiled") !== on) entry.el.classList.toggle("is-veiled", on);
     }
+    // …and a stacked sea name on rows too short to hold its two lines apart.
+    const tightRows = LINEH * view.zoom < OCEAN_PX * ROW_FITS;
     const veiledOceans = new Set();
-    oceanRecords.forEach(function (rec, index) { if (under(rec)) veiledOceans.add(String(index)); });
+    oceanRecords.forEach(function (rec, index) {
+      if ((tightRows && rec.lines.length > 1) || under(rec)) veiledOceans.add(String(index));
+    });
     n += veiledOceans.size;
     for (const el of oceanEls) {
       const on = veiledOceans.has(el.dataset.oceanIndex);
@@ -721,7 +740,7 @@ import {
     const z = view.zoom;
     const cellW = CHARW * z;                 // one grid cell, in screen px
     return {
-      tier: LABELS_ON ? tierFor(z) : 0,
+      tier: tierAt(z),
       zoom: z,
       cellW: cellW,
       // A dot is a constant 19px on screen, so the number of cells it covers
@@ -2077,7 +2096,7 @@ import {
     // Panning moves labels with the map and changes nothing about where they
     // fit; only a zoom does. Re-route when the tier flips or the zoom has
     // drifted past a step — debounced to one placement per frame.
-    if (tierFor(view.zoom) !== lastTier || Math.abs(view.zoom - lastPlaceZoom) > ZOOM_STEP) {
+    if (tierAt(view.zoom) !== lastTier || Math.abs(view.zoom - lastPlaceZoom) > ZOOM_STEP) {
       requestPlacement();
     }
   }
