@@ -308,6 +308,15 @@
     }, { rootMargin: "0px 0px -6% 0px", threshold: 0.05 });
   }
 
+  // "More ↓" / "Less ↑": the word is the button's name, the arrow decoration.
+  function setToggleText(toggle, expanded) {
+    var arrow = document.createElement("span");
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = expanded ? " ↑" : " ↓";
+    toggle.textContent = expanded ? "Less" : "More";
+    toggle.appendChild(arrow);
+  }
+
   // One card's DOM, built once. The expansion block is created here too (and
   // kept `hidden` while collapsed), so opening a card is an attribute plus a
   // height write rather than a DOM build.
@@ -323,6 +332,7 @@
 
     var h = document.createElement("h3");
     h.className = "card-name";
+    h.id = "card-name-" + p.id;
     h.textContent = p.name;
 
     // The category in words, not only as the colour of the top rule. It is
@@ -378,6 +388,8 @@
     link.className = "card-more";
     link.href = hashForPlace(p.id);
     link.textContent = LINK_TEXT;
+    // Forty links read the same; each is described by its card's name.
+    link.setAttribute("aria-describedby", h.id);
 
     card.appendChild(sym);
     card.appendChild(h);
@@ -397,8 +409,9 @@
     toggle.hidden = true;
     toggle.setAttribute("aria-controls", expand.id);
     toggle.setAttribute("aria-expanded", "false");
-    toggle.setAttribute("aria-label", "Show the story of " + p.name + " here");
-    toggle.textContent = "More ↓";
+    // Its name is its visible word; the card's heading says which story.
+    toggle.setAttribute("aria-describedby", h.id);
+    setToggleText(toggle, false);
     card.appendChild(toggle);
 
     return {
@@ -927,7 +940,7 @@
         var ariaNow = slot.expanded ? "true" : "false";
         if (toggleEl.getAttribute("aria-expanded") !== ariaNow) {
           toggleEl.setAttribute("aria-expanded", ariaNow);
-          toggleEl.textContent = slot.expanded ? "Less ↑" : "More ↓";
+          setToggleText(toggleEl, slot.expanded);
         }
       }
     });
