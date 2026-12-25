@@ -946,7 +946,9 @@ import {
     const floating = [...viewport.children, ...section.querySelectorAll(".atlas-overlay, .atlas-foot"),
       ...document.querySelectorAll(".site-header .brand, .site-header .search")];
     for (const el of floating) {
-      if (el === stage || el.hidden || typeof el.getBoundingClientRect !== "function") continue;
+      // The globe (js/views.js) is the other projection, laid over the whole
+      // viewport while it is showing — not a panel over this one.
+      if (el === stage || el.id === "globe-view" || el.hidden || typeof el.getBoundingClientRect !== "function") continue;
       const r = el.getBoundingClientRect();
       // (The 1px screen-reader instructions are not a panel.)
       if (r.width > 1 && r.height > 1) out.push(r);
@@ -4521,6 +4523,9 @@ import {
       flatShown = e.detail !== "globe";
       if (stage) stage.inert = !flatShown;
       if (!flatShown && hideCardRef) hideCardRef(true);
+      // Each view has its own controls, and the page may have scrolled under
+      // the globe: the names are veiled afresh for what floats over the map now.
+      if (flatShown) queueVeil();
       setLive();
     });
     // The page's "Pause motion" (js/views.js) holds the sea and clouds still.

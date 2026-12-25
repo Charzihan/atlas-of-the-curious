@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { cpuMeter, cheapest, fmtCpu, timingCheck, checkFrameCpu, screenshotPath } from '../browser-harness.mjs';
+import { runLabelVeilChecks } from './label-veil.mjs';
 
 export async function runMapArtExtraChecks(browser, origin) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -226,4 +227,7 @@ export async function runMapArtExtraChecks(browser, origin) {
   }
   console.log('map art: feature flags and editorial fallback hide unavailable controls OK');
 
+  // The names on the map against the panels over it: a check of its own,
+  // run from here so that both callers of this file run it.
+  await runLabelVeilChecks(browser, origin);
 }
