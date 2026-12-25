@@ -1393,10 +1393,15 @@
   // leaving either route closes what it opened. The reader rewrites the hash
   // with history.replaceState as pages turn, which fires no hashchange, so
   // turning a page never re-enters this function.
+  // A share link cut off mid-escape ("%E0%A4") must not throw out of route():
+  // it reads as an id nobody has.
+  function decodeId(part) {
+    try { return decodeURIComponent(part); } catch (e) { return null; }
+  }
   function route() {
     var r = /^#\/read\/(.+)$/.exec(location.hash);
     if (r && RDR) {
-      var rid = decodeURIComponent(r[1]);
+      var rid = decodeId(r[1]);
       if (placesById.has(rid)) {
         closeDialog();
         openReader(rid);
@@ -1406,7 +1411,7 @@
     closeReader();
     var m = /^#\/place\/(.+)$/.exec(location.hash);
     if (m) {
-      var id = decodeURIComponent(m[1]);
+      var id = decodeId(m[1]);
       if (placesById.has(id)) {
         openDialog(id);
         return;
