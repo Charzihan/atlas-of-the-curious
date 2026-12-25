@@ -210,7 +210,8 @@
   }
   function restoreStateFromUrl() {
     var u = new URL(location.href);
-    state.query = u.searchParams.get("q") || "";
+    // No longer than the search field accepts, however long the link.
+    state.query = (u.searchParams.get("q") || "").slice(0, searchInput.maxLength > 0 ? searchInput.maxLength : 80);
     state.category = u.searchParams.get("cat") || "all";
     state.sort = u.searchParams.get("sort") || "featured";
     if (!categoryById.has(state.category)) state.category = "all";
