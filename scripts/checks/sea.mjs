@@ -230,14 +230,38 @@ async function landSweep(page) {
 /* ---- done-when 3: a drifting word is a link ---------------------------- */
 
 async function clickSweep(page, picks) {
-  const out = { picks: 0, opened: 0, wrong: [], skipped: 0, words: [], covered: [] };
+  const out = { picks: 0, opened: 0, wrong: [], skipped: 0, late: 0, words: [], covered: [] };
+  // Records, in the capture phase and so before the map's own handler runs,
+  // whether a word the sea would still answer for lay under each click: the
+  // same test js/map.js makes (painted alpha above 0.05, the cell inside a
+  // word), from the sentences as they stand at that instant.
+  await page.evaluate(() => {
+    const D = window.ATLAS_MAP_DEBUG;
+    const probe = window.__seaClickProbe = { last: null };
+    window.addEventListener("click", (e) => {
+      const a = D.cellToClient(0, 0), b = D.cellToClient(1, 1);
+      let onWord = false;
+      if (a && b && D.idleState().alpha > 0.05) {
+        const cw = b.x - a.x, ch = b.y - a.y;
+        for (const s of D.idleSentences()) {
+          for (const w of s.words) {
+            const at = D.cellToClient(w.col, w.row);
+            if (!at) continue;
+            if (Math.abs(e.clientY - at.y) <= ch / 2 &&
+                e.clientX >= at.x - cw / 2 && e.clientX < at.x + (w.cells - 0.5) * cw) onWord = true;
+          }
+        }
+      }
+      probe.last = { onWord: onWord, alpha: D.idleState().alpha };
+    }, true);
+  });
   await page.evaluate(() => { window.ATLAS_MAP_DEBUG.setZoom(1); });
   await page.evaluate(() => window.ATLAS_MAP_DEBUG.startIdle());
   await page.waitForTimeout(IDLE_WARMUP_MS);
 
   // Every pick has to land; a sweep that quietly did nineteen would prove
   // nothing, so a moment where nothing is adrift is retried rather than counted.
-  for (let attempt = 0; out.picks < picks && attempt < picks * 3; attempt++) {
+  for (let attempt = 0; out.picks < picks && attempt < picks * 4; attempt++) {
     /* Read the sentences fresh each time: they are drifting, and Escape (or any
        key) would dissolve them, so the dialog is closed through the hash route.
 
@@ -309,18 +333,40 @@ async function clickSweep(page, picks) {
       await page.waitForTimeout(600);
       continue;
     }
-    out.picks++;
-    out.words.push(pick.word);
     await page.mouse.click(pick.x, pick.y);
-    await page.waitForTimeout(220);
+    // Wait for the dialog rather than for a fixed 220ms: on a busy machine a
+    // frame alone can take that long, and a click that did open its place was
+    // reported as opening nothing. A click that opens nothing still fails,
+    // two seconds later.
+    await page.waitForFunction(
+      () => document.getElementById("place-dialog").open, null, { timeout: 2000 }
+    ).catch(() => {});
     const state = await page.evaluate(() => ({
       open: !!document.getElementById("place-dialog").open,
       id: (window.ATLAS_DIALOG && window.ATLAS_DIALOG.currentId()) || null,
       hash: location.hash
     }));
     const landed = state.id || (/^#\/place\/(.+)$/.exec(state.hash) || [])[1];
-    if (state.open && landed === pick.id) out.opened++;
-    else out.wrong.push(`"${pick.word}" (${pick.id}) -> ${landed || "nothing"}`);
+    /* The word is drifting and fading on its own clock, and the point was read
+       a round trip before the click arrived. On a quiet machine that is a few
+       milliseconds; on a busy one it is long enough for the word to have moved
+       a cell on, or for the sea to have finished dissolving, and the sweep
+       then reported its own latency as a dead link (one pick in six, with the
+       load average at 12–17). So the page is asked what was under the pointer
+       when the click actually landed. A click that found no legible word
+       there is the sweep's miss: counted apart, and another word is picked.
+       A click that landed on a word and did not open its place still fails. */
+    const at = await page.evaluate(() => {
+      const last = window.__seaClickProbe.last;
+      window.__seaClickProbe.last = null;
+      return last;
+    });
+    if (state.open && landed === pick.id) { out.picks++; out.opened++; out.words.push(pick.word); }
+    else if (!state.open && at && !at.onWord) out.late++;
+    else {
+      out.picks++;
+      out.wrong.push(`"${pick.word}" (${pick.id}) -> ${landed || "nothing"}`);
+    }
     await page.evaluate(() => { location.hash = "#/"; });
     // And wait for it to actually be gone. The next pick asks what is on top of
     // each word, and a dialog still closing over the map would answer for all
@@ -598,7 +644,7 @@ function reportOne(label, res, fail, expectWorker) {
   const c = res.clicks;
   console.log(
     `  drifting words clicked: ${c.opened}/${c.picks} opened the right place ` +
-    `(${c.skipped} skipped, no sentence adrift); e.g. ` +
+    `(${c.skipped} skipped, no sentence adrift; ${c.late} arrived after the word had moved on or dissolved); e.g. ` +
     c.words.slice(0, 4).map((s) => `"${s}"`).join(", ")
   );
   for (const bad of c.wrong.slice(0, 5)) console.error(`      ${bad}`);
