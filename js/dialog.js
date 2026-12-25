@@ -1333,8 +1333,18 @@ function boot(win, doc) {
   }
   function revealMap(event, detail) {
     close();
-    // Readings are drawn on the flat map, so the route is the flat one.
-    replaceRoute('#/', true);
+    // Readings are drawn on the flat map, so the route is the flat one. The
+    // note's entry is left the way any close leaves it (js/app.js rewrites
+    // it and steps back onto the entry it was opened from): rewritten alone
+    // it would stay behind as a second copy of the page, one Back press that
+    // does nothing. The map and the view switch follow hashchange.
+    if (typeof win.ATLAS_LEAVE_NOTE === 'function') {
+      const oldURL = win.location.href;
+      win.ATLAS_LEAVE_NOTE('#/');
+      if (win.location.href !== oldURL && typeof win.HashChangeEvent === 'function') {
+        win.dispatchEvent(new win.HashChangeEvent('hashchange', { oldURL, newURL: win.location.href }));
+      }
+    } else replaceRoute('#/', true);
     win.dispatchEvent(new win.CustomEvent(event, { detail }));
     doc.getElementById('text-atlas')?.scrollIntoView({ behavior: 'instant' });
     doc.getElementById('map-art-clear')?.focus({ preventScroll: true });

@@ -279,6 +279,66 @@ await check("notes and the book, opened and closed, leave no Back press that doe
   return context;
 });
 
+// "Story on the map" and the route button close the note and show its reading
+// on the flat map. The note's entry must go the way a close sends it.
+await check("a reading sent to the map from a note leaves no Back press that does nothing", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
+  const load = async (hash) => {
+    await page.goto("about:blank");
+    await page.goto(server.origin + "/" + hash, { waitUntil: "load" });
+    await page.waitForFunction(() => window.ATLAS_TEXT_READY === true && !!window.ATLAS_DIALOG && !!window.ATLAS_READER &&
+      !!window.ATLAS_VIEWS_READY && !!document.querySelector(".map-marker"));
+  };
+  const reading = async (label, press) => {
+    await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+    await press();
+    await page.waitForFunction(() => !document.getElementById("map-story-status").hidden, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    const s = await state(page);
+    const shown = await page.evaluate(() => ({
+      view: document.getElementById("text-atlas").dataset.view,
+      focus: document.activeElement && document.activeElement.id,
+      mapTop: Math.round(document.getElementById("text-atlas").getBoundingClientRect().top)
+    }));
+    expect(!s.dialog && s.hash === "#/", `${label}: the note is ${s.dialog ? "open" : "closed"} at ${s.hash}`);
+    expect(!s.storyCleared, `${label}: no reading is on the map`);
+    expect(shown.view !== "globe", `${label}: the ${shown.view} view is showing`);
+    expect(shown.focus === "map-art-clear", `${label}: focus is on "${shown.focus}", not on Clear`);
+    expect(Math.abs(shown.mapTop) <= TOL, `${label}: the map starts ${shown.mapTop}px from the top of the window`);
+  };
+  const country = () => page.click("#dialog-map-country");
+  const routeTo = second.id;
+  const route = async () => { await page.selectOption("#dialog-route-to", routeTo); await page.click("#dialog-map-route"); };
+
+  // From a card far down the page.
+  for (const [label, press] of [["a story from a card's note", country], ["a route from a card's note", route]]) {
+    await load("#/");
+    await page.evaluate(() => window.scrollTo(0, document.getElementById("grid").getBoundingClientRect().top + scrollY + 400));
+    await page.locator(`#grid .card[data-place-id="${first.id}"] a[href^="#/place/"]`).first().click();
+    await reading(label, press);
+    const presses = await pressesToLeave(page);
+    expect(presses === 1, `${label}: it takes ${presses} Back presses to leave the page (1 expected)`);
+  }
+  // From the globe: the globe's entry is still the one behind.
+  await load("#/globe");
+  await page.evaluate((id) => { location.hash = "#/place/" + id; }, first.id);
+  await reading("a story from a note over the globe", country);
+  await page.goBack({ waitUntil: "commit" }).catch(() => {});
+  await page.waitForTimeout(400);
+  const back = await page.evaluate(() => ({ hash: location.hash, view: document.getElementById("text-atlas")?.dataset.view }));
+  expect(back.hash === "#/globe" && back.view === "globe", `Back after a story read from the globe shows ${back.view} at ${back.hash}`);
+  // From a shared link: nothing of this page behind it.
+  await load(`#/place/${first.id}`);
+  await reading("a story from a shared note", country);
+  const presses = await pressesToLeave(page);
+  expect(presses === 1, `a story from a shared note: it takes ${presses} Back presses to leave the page (1 expected)`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
 await check("Back with a note open closes it, and a note from a shared link closes in place", async (expect) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
   const page = await context.newPage();
