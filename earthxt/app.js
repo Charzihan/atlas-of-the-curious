@@ -167,6 +167,18 @@ function updateMetrics() {
 // still globe schedules nothing at all: the ocean's shimmer wakes it by timer
 // every 900 ms, and not even that when motion is paused or reduced.
 function invalidate() { dirty = true; requestFrame(); }
+function paint(time) {
+  const metrics = renderer.draw(state, level, state.source === 'earth' && geography ? geography : syntheticGeography,
+    { labels: state.labels, places: state.source === 'earth', grid: state.grid, serif: state.serif, animateOcean: !still(), time });
+  renderedFrames++;
+  frameNumber++;
+  projectionSum += metrics.projectionMs;
+  renderSum += metrics.renderMs;
+  labelSum += metrics.labelMs;
+  dirty = false;
+  // The readouts follow drawn frames at their own pace (reportMetrics).
+  if (!metricTimer) { metricTime = performance.now(); metricTimer = setTimeout(reportMetrics, 600); }
+}
 function requestFrame() { if (!frameId && !unseen()) frameId = requestAnimationFrame(frame); }
 function frame(time) {
   frameId = 0;
@@ -186,18 +198,7 @@ function frame(time) {
   if (nextLevel !== level) { updateLOD(nextLevel); dirty = true; }
   const oceanPhase = still() ? 0 : Math.floor(time / 900);
   if (oceanPhase !== lastOceanPhase) { dirty = true; lastOceanPhase = oceanPhase; }
-  if (dirty) {
-    const metrics = renderer.draw(state, level, state.source === 'earth' && geography ? geography : syntheticGeography,
-      { labels: state.labels, places: state.source === 'earth', grid: state.grid, serif: state.serif, animateOcean: !still(), time });
-    renderedFrames++;
-    frameNumber++;
-    projectionSum += metrics.projectionMs;
-    renderSum += metrics.renderMs;
-    labelSum += metrics.labelMs;
-    dirty = false;
-    // The readouts follow drawn frames at their own pace (reportMetrics).
-    if (!metricTimer) { metricTime = performance.now(); metricTimer = setTimeout(reportMetrics, 600); }
-  }
+  if (dirty) paint(time);
   if (state.autoRotate || state.distance !== state.targetDistance) requestFrame();
   else {
     // Asleep: the next frame starts a fresh time step.
@@ -565,6 +566,10 @@ async function main({ embedded = false } = {}) {
     serifResize = setTimeout(prepareSerif, 150);
     placeLayer.resize(width, height);
     invalidate();
+    // Resizing clears the canvas, and a field note pauses the loop without
+    // hiding the globe (it is a translucent sheet over part of the page):
+    // repaint once here, or the rings would float over empty ground.
+    if (ready && active && onScreen && !document.hidden && $('place-dialog')?.open) paint(performance.now());
   };
   const observer = new ResizeObserver(entries => {
     const { width, height } = entries[0].contentRect;
