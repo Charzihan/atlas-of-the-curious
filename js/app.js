@@ -1930,6 +1930,7 @@
   else window.addEventListener("load", checkViews);
 
   // Service worker (offline cache). Only on http(s) — file:// can't register.
+  // js/update-notice.js says when a newer worker has taken over this page.
   // Register at (or after) load so the page's own resources are served first.
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
     var regSw = function () {
