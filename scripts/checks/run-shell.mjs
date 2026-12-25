@@ -13,12 +13,11 @@
 
    Every check is deterministic: no timing, no pixels beyond a 2px tolerance.
 
-   PENDING. Some checks describe behaviour the audit asked for that this
-   branch's application code does not have yet; other branches change it. Each
-   is listed in PENDING with the finding it comes from. A pending check that
-   fails is reported and does not fail the run; one that passes says so, and is
-   then ready to be taken off the list. `--strict` treats them like the rest —
-   that is how to run this once the branches are merged.
+   PENDING. A check may describe behaviour that a branch still to be merged
+   brings. Such a check is listed in PENDING with the finding it waits for: it
+   is reported when it fails and does not fail the run, and `--strict` treats
+   it like the rest. The list is empty now, so every check here is enforced;
+   an entry is taken off as soon as its check passes.
 
    Run: pnpm smoke:shell  (or: node scripts/checks/run-shell.mjs [--strict])
    About half a minute. Nothing here ships with the site. */
@@ -27,14 +26,10 @@ import { startServer, launchChromium, INSTALL_HINT } from "../browser-harness.mj
 
 const strict = process.argv.includes("--strict");
 
-// name → the audit finding whose fix makes it pass.
-const PENDING = new Map([
-  ["a malformed place or reader hash is ignored quietly", "correctness/malformed-hash-uncaught"],
-  ["closing a note leaves the place route", "ux-product/close-note-leaves-reading-mode"],
-  ["stepping to the next note moves the hash with it", "correctness/stale-place-hash-and-history"],
-  ["the full-screen class is in the markup, so nothing shifts when the scripts arrive",
-    "perf-load/atlas-full-class-late-cls"]
-]);
+// name → the audit finding whose fix makes it pass. Empty: all four checks
+// that once waited here (the malformed hash, the closed note's route, the
+// stepped note's hash, the full-screen class in the markup) are enforced.
+const PENDING = new Map();
 
 const BENIGN = /'frame-ancestors' is ignored when delivered via a <meta> element/;
 const TOL = 2; // px
