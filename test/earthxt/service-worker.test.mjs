@@ -50,7 +50,7 @@ test('service worker precaches every globe dependency', async () => {
 // `names` are caches the origin already holds (this site's and other projects').
 const ROOT = 'https://atlas.example', SUB = 'https://atlas.example/atlas-of-the-curious/';
 const answer = (url, status = 200, extra = {}) => ({ url, status, ok: status >= 200 && status < 300, type: 'basic', redirected: false, clone() { return this; }, ...extra });
-function worker({ scope, fetch = async request => answer(request.url), names = [], saveData = false }) {
+function worker({ scope, fetch = async request => answer(request.url), names = [], saveData = false, selfMessage = true }) {
   const handlers = new Map(), stores = new Map(names.map(name => [name, new Map()])), requests = [];
   const tracked = async request => { requests.push(request); return fetch(request); };
   const keyOf = key => typeof key === 'string' ? key : key.url;
@@ -68,7 +68,9 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
   class Response { static redirect(url) { return { redirect: url }; } static error() { return { error: true }; } }
   runInNewContext(source, {
     URL, Request, Response,
-    self: { location: { origin: ROOT }, registration: scope && { scope }, clients: { claim: async () => {} }, navigator: { connection: { saveData } },
+    self: { location: { origin: ROOT }, clients: { claim: async () => {} }, navigator: { connection: { saveData } },
+      // A worker may post to itself; `selfMessage: false` is a browser that does not deliver that.
+      registration: scope && { scope, active: selfMessage ? { postMessage: data => { queueMicrotask(() => message(data)); } } : undefined },
       addEventListener: (name, callback) => handlers.set(name, callback), skipWaiting() {} },
     fetch: tracked,
     caches: { open: async name => cache(name), keys: async () => [...stores.keys()], delete: async name => stores.delete(name),
@@ -79,6 +81,12 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
   // Work an event keeps the worker alive for; `idle` resolves once it is done.
   const pending = [];
   const idle = async () => { while (pending.length) await pending.pop(); await settle(); };
+  // A message event: from the worker to itself, or from a page. Returns how many promises it was asked to wait for.
+  const message = data => {
+    const held = pending.length;
+    handlers.get('message')?.({ data, waitUntil: promise => { pending.push(promise); } });
+    return pending.length - held;
+  };
   const request = async (url, mode = 'no-cors') => {
     let response;
     handlers.get('fetch')({ request: mode === 'navigate' ? { method: 'GET', mode, url } : new Request(url),
@@ -87,7 +95,7 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
     await settle();
     return result;
   };
-  return { stores, requests, idle, install: () => lifecycle('install'), activate: () => lifecycle('activate'), request, navigate: url => request(url, 'navigate'),
+  return { stores, requests, idle, message, held: () => pending.length, install: () => lifecycle('install'), activate: () => lifecycle('activate'), request, navigate: url => request(url, 'navigate'),
     own: () => stores.get(CACHE) };
 }
 const offline = async () => { throw new Error('offline'); };
@@ -151,6 +159,35 @@ test('the background fetch resumes on a later visit, shares a download in flight
   assert.deepEqual([...lean.own().keys()].sort(), urls(SHELL).sort());
   await lean.request(`${SUB}earthxt/app.js`);
   assert.ok(lean.own().has(`${SUB}earthxt/app.js`), 'still stored when a page asks for it');
+});
+
+test('the background fetch runs inside an event of its own, so the browser does not stop the worker part-way', async () => {
+  // Activation must not wait for it (requests are held back until activation
+  // ends), so an event has to: the worker's message to itself, or the page's.
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const first = SUB + LATER[0].slice(1);
+  const slowly = async request => { if (request.url === first) await gate; return answer(request.url); };
+  const sw = worker({ scope: SUB, fetch: slowly });
+  await sw.install();
+  await sw.activate();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(sw.requests.at(-1).url, first, 'activation is over while the first background file is still on its way');
+  assert.equal(sw.held(), 1, 'and a message event is keeping the worker alive for the rest');
+  release();
+  await sw.idle();
+  assert.deepEqual([...sw.own().keys()].sort(), urls(CORE).sort());
+
+  // Where a worker's message to itself is not delivered, the page's does the same; any other message does nothing.
+  const other = worker({ scope: SUB, selfMessage: false, fetch: async request => { await new Promise(resolve => setTimeout(resolve, 1)); return answer(request.url); } });
+  await other.install();
+  await other.activate();
+  assert.equal(other.held(), 0);
+  assert.equal(other.message('something else'), 0);
+  assert.equal(other.message('fill'), 1);
+  await other.idle();
+  assert.deepEqual([...other.own().keys()].sort(), urls(CORE).sort());
+  assert.equal(new Set(other.requests.map(request => request.url)).size, other.requests.length, 'no file twice');
 });
 
 test('activation deletes this site\'s older caches and leaves every other project\'s alone', async () => {
