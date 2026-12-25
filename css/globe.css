@@ -319,6 +319,37 @@
 @media (pointer: coarse) { .atlas-filter-clear { min-height: 44px; padding: 4px 16px; } }
 .legend-item.is-empty { opacity: 0.45; }
 
+/* The key to the map's own symbols, under the categories: the same quiet
+   face as the legend, each sample drawn as the map draws it. */
+.atlas-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  flex: 1 0 100%;
+  margin: 0; padding: 0;
+  list-style: none;
+  font-family: Verdana, Geneva, sans-serif;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+.atlas-key li { display: inline-flex; align-items: center; gap: 7px; }
+.key-glyph { width: 14px; text-align: center; font: 0.82rem/1 var(--font-mono); color: var(--ink); }
+/* The rivers' blue (scripts/build-map.mjs, earthxt/renderer.js). */
+.key-glyph.key-river { color: rgb(126, 200, 240); }
+.key-ring {
+  flex: none;
+  display: inline-grid; place-items: center;
+  width: 14px; height: 14px;
+  border: 1.5px solid var(--gold); border-radius: 50%;
+  font: 600 0.56rem/1 var(--font-sans);
+  color: var(--gold);
+}
+.key-ring.key-ring-one { border-color: var(--ink-dim); color: var(--ink-dim); font: 0.5rem/1 var(--font-mono); }
+/* The full-screen atlas says that the page goes on; a stacked layout shows it. */
+.atlas-more { display: none; }
+.brand-line { display: none; }
+
 /* The flat map's readout line in the legend row, set in the same face. */
 .atlas-scale #view-level,
 .atlas-scale #coordinates { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -536,16 +567,60 @@
   body.atlas-full #text-atlas { position: relative; }
   body.atlas-full .atlas-foot {
     position: absolute; left: 26px; bottom: 14px; z-index: 9;
-    padding: 12px 16px;
-    max-width: 280px;
+    padding: 11px 16px;
+    max-width: 320px;
     background: rgba(9, 13, 28, 0.82);
     border: 1px solid var(--line);
     border-radius: 14px;
     backdrop-filter: blur(6px);
   }
-  body.atlas-full .atlas-foot-inner { max-width: none; padding: 0; flex-direction: column; align-items: flex-start; gap: 10px; }
-  body.atlas-full .atlas-legend { flex-direction: column; gap: 6px; }
+  body.atlas-full .atlas-foot-inner { max-width: none; padding: 0; flex-direction: column; align-items: flex-start; gap: 8px; }
   body.atlas-full .atlas-scale { font-size: 0.72rem; line-height: 1.5; }
+  /* The corner key grows sideways, not upwards: categories and symbols run
+     in two columns, so the panel stays no taller than the seven-row legend
+     it used to be and covers no more of the Pacific's rings. */
+  body.atlas-full .atlas-legend,
+  body.atlas-full .atlas-key {
+    display: grid;
+    grid-template-columns: 140px auto; /* one first column for both lists */
+    justify-content: start;
+    gap: 4px 14px;
+    flex: none;
+  }
+  body.atlas-full .atlas-legend { grid-template-rows: repeat(4, auto); grid-auto-flow: column; }
+  body.atlas-full .atlas-legend .legend-item { font-size: 0.74rem; white-space: nowrap; }
+  body.atlas-full .atlas-key li { white-space: nowrap; }
+  /* The readout wraps inside the lists' width instead of widening the panel
+     into the globe's control bar. */
+  body.atlas-full .atlas-scale { max-width: 272px; }
+  /* Just past the breakpoint the map is at its smallest and South America's
+     rings stand close to the panel: it keeps to the very corner. */
+  @media (max-width: 1279px) { body.atlas-full .atlas-foot { left: 14px; padding-left: 12px; padding-right: 12px; } }
+  /* One line under the brand says what this is while the header floats, on
+     the same dark ground as the search field so it reads over land. */
+  body.atlas-full.header-over-atlas .brand {
+    display: grid; grid-template-columns: auto auto; justify-content: start;
+    margin: -6px 0 -6px -12px; padding: 6px 14px 7px 12px;
+    border-radius: 14px;
+    background: rgba(9, 13, 28, 0.82);
+  }
+  body.atlas-full.header-over-atlas .brand-line {
+    display: block; grid-column: 2;
+    font: 0.72rem/1.4 Verdana, Geneva, sans-serif;
+    letter-spacing: 0.01em;
+    color: var(--ink-dim);
+  }
+  /* The last line of the corner key: the field notes are further down. */
+  body.atlas-full .atlas-more {
+    display: block; align-self: stretch;
+    padding-top: 7px;
+    border-top: 1px solid var(--line);
+    font: 0.72rem/1.5 Verdana, Geneva, sans-serif;
+    color: var(--gold);
+    text-decoration: none;
+  }
+  body.atlas-full .atlas-more:hover { text-decoration: underline; }
+  body.atlas-full .atlas-more:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
 }
 
 /* Without JavaScript there is no map to fill the window: the page falls back

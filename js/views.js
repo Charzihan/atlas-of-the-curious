@@ -99,6 +99,20 @@ if (section && globeView) {
     if (isGlobeHash(from) && (!location.hash || location.hash === "#/")) setView("flat");
   });
 
+  // "Skip the map" and the corner key's "field notes below" go to the notes'
+  // heading without becoming the route: the hash stays what the page shows.
+  const notes = document.getElementById("hero-title");
+  for (const link of document.querySelectorAll('a[href="#hero-title"]')) {
+    link.addEventListener("click", (event) => {
+      if (!notes) return;
+      event.preventDefault();
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "paused";
+      notes.closest(".hero")?.scrollIntoView({ behavior: still ? "instant" : "smooth", block: "start" });
+      notes.setAttribute("tabindex", "-1");
+      notes.focus({ preventScroll: true });
+    });
+  }
+
   // Reading a country or a route happens on the flat map.
   for (const name of ["atlas:map-country", "atlas:map-route"]) {
     window.addEventListener(name, () => setView("flat"));

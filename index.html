@@ -42,6 +42,9 @@
       <a class="brand" href="#/">
         <span class="brand-glyph" aria-hidden="true">✦</span>
         <span class="brand-text">Atlas of the Curious</span>
+        <!-- Shown only while the header floats over the full-screen atlas
+             (css/globe.css), where nothing else says what the page is. -->
+        <span class="brand-line">40 extraordinary places on Earth, drawn in text characters</span>
       </a>
       <form id="search-form" class="search" role="search">
         <label for="search-input" class="visually-hidden">Search places</label>
@@ -62,13 +65,10 @@
           <p class="hero-kicker"><span class="for-flat">The Text Atlas · flat</span><span class="for-globe">The Text Atlas · globe</span></p>
           <h2 id="atlas-title" class="atlas-title"><span class="for-flat">Every wonder, on one map of characters.</span><span class="for-globe">Every wonder, on one turning world.</span></h2>
           <p class="atlas-sub for-flat">
-            Real coastlines, one colour and one character per continent. Every ring sits on its
-            place's true coordinates in its category's colour and symbol; a numbered ring gathers
-            close neighbours until you zoom in.
-          </p>
-          <p class="atlas-sub for-globe">
-            The same continents, colours and forty rings, wrapped onto a sphere of characters.
-            Descend from the planet to coastlines to named countries; where rings crowd, a numbered ring zooms in.
+            Real coastlines in characters: one colour and one character per continent, paler where
+            the land rises, ^ for mountains and blue strokes for the great rivers. Every ring sits
+            on its place's true coordinates in its category's colour and symbol; a numbered ring
+            gathers close neighbours until you zoom in.
           </p>
           <p class="atlas-hint for-flat hint-pointer">numbered rings zoom in · symbol rings open field notes</p>
           <p class="atlas-hint for-flat hint-touch">numbered rings zoom in · symbol rings open notes</p>
@@ -146,8 +146,17 @@
       <div class="atlas-foot">
         <div class="wrap atlas-foot-inner">
           <div class="atlas-legend" id="atlas-legend" aria-label="Categories, with how many places each holds"></div>
-          <span class="atlas-scale for-flat">equirectangular · every dot on its true coordinates</span>
+          <!-- The map's own symbols, for both views. The continents' characters
+               are left to speak for themselves. -->
+          <ul class="atlas-key" aria-label="Map symbols">
+            <li><span class="key-glyph" aria-hidden="true">^</span>mountains</li>
+            <li><span class="key-glyph key-river" aria-hidden="true">/</span>rivers</li>
+            <li><span class="key-ring key-ring-one" aria-hidden="true">◇</span>a ring is one place</li>
+            <li><span class="key-ring" aria-hidden="true">2</span>several: zoom in</li>
+          </ul>
+          <span class="atlas-scale for-flat">equirectangular · every ring on its true coordinates</span>
           <span class="atlas-scale for-globe">perspective globe · <span id="view-level">00 — PLANET VIEW</span> · <span id="coordinates">18.00° N &nbsp; 24.00° W</span></span>
+          <a class="atlas-more" href="#hero-title">40 field notes below <span aria-hidden="true">↓</span></a>
         </div>
       </div>
     </section>
