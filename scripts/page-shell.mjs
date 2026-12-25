@@ -73,7 +73,9 @@ export function head({ title, description, path = "", type = "website", script =
   <meta http-equiv="Content-Security-Policy" content="${CSP}">
   ${identity}
   <link rel="manifest" href="${home}manifest.webmanifest">
-  <link rel="icon" href="${home}img/icon.svg">
+  <link rel="icon" href="${home}img/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="${home}img/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="${home}img/apple-touch-icon.png">
   <link rel="stylesheet" href="${home}css/place.css">${script ? `\n  <script src="${home}${script}" defer></script>` : ""}
 </head>`;
 }
@@ -83,7 +85,7 @@ export function head({ title, description, path = "", type = "website", script =
 export function foot(path = "") {
   const credits = path === "credits/" ? "" : ` <a href="${up(path)}credits/">Credits and licences</a>.`;
   return `<p class="foot">
-      <span class="brand">&#10038;</span> ${esc(site.name)} &mdash; a static, dependency-free site. No cookies, no trackers, no external requests.
+      <span class="brand" aria-hidden="true">&#10022;</span> ${esc(site.name)} &mdash; a static, dependency-free site. No cookies, no trackers, no external requests.
       <br>
       <span class="note">Coordinates approximate. Pack water, sunscreen, and humility.${credits}</span>
     </p>`;

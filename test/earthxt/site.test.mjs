@@ -7,6 +7,8 @@ import { readFile } from 'node:fs/promises';
 
 const root = new URL('../../', import.meta.url);
 const read = file => readFile(new URL(file, root), 'utf8');
+// Width and height from a PNG's IHDR chunk.
+const pngSize = bytes => [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
 
 test('the manifest starts and scopes the installed app at its own directory, at a root and under a project path', async () => {
   const manifest = JSON.parse(await read('manifest.webmanifest'));
@@ -16,9 +18,25 @@ test('the manifest starts and scopes the installed app at its own directory, at 
     assert.equal(at(manifest.scope), base);
     for (const icon of manifest.icons) {
       assert.ok(at(icon.src).startsWith(base), icon.src);
-      await readFile(new URL(icon.src, root));
+      const bytes = await readFile(new URL(icon.src, root));
+      if (icon.type === 'image/png') assert.equal(pngSize(bytes).join('x'), icon.sizes, icon.src);
     }
   }
+  // Launchers crop a maskable icon to a shape: there must be one, and a raster for platforms that take no SVG.
+  assert.ok(manifest.icons.some(icon => icon.purpose === 'maskable' && icon.type === 'image/png'));
+  assert.ok(manifest.icons.some(icon => icon.sizes === '192x192') && manifest.icons.some(icon => icon.sizes === '512x512' && icon.purpose === 'any'));
+});
+
+test('every page links one icon set: a PNG tab icon, the SVG master and an apple-touch-icon, all shipped', async () => {
+  const pages = new Map([['index.html', await read('index.html')], ...[...generated].filter(([file]) => file.endsWith('.html') && file !== '404.html')]);
+  for (const [file, html] of pages) {
+    const links = [...html.matchAll(/<link rel="(icon|apple-touch-icon)" href="([^"]+)"/g)];
+    assert.deepEqual(links.map(link => link[1]), ['icon', 'icon', 'apple-touch-icon'], file);
+    for (const [, , href] of links) await readFile(new URL(href, new URL(file, root)));
+  }
+  assert.deepEqual(pngSize(await readFile(new URL('img/apple-touch-icon.png', root))), [180, 180]);
+  // No glyph in the master: its star must not depend on the fonts of whoever rasterises it.
+  assert.doesNotMatch(await read('img/icon.svg'), /<text\b/);
 });
 
 const site = JSON.parse(await read('site.json'));
@@ -130,9 +148,6 @@ test('the 404 page resolves its links from the project path at any depth and sta
   assert.doesNotMatch(html, /rel="canonical"|og:url|\.\.\//);
   assert.ok(!generated.get('sitemap.xml').includes('404'));
 });
-
-// Width and height from a PNG's IHDR chunk.
-const pngSize = bytes => [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
 
 test('the social preview image is the size the meta tags declare and light enough for scrapers', async () => {
   const bytes = await readFile(new URL('img/og-cover.png', root));
