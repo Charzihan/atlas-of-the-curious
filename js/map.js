@@ -1373,6 +1373,8 @@ import {
     },
     tiers: { name: TIER_NAME_Z, tagline: TIER_TAG_Z },
     getZoom: function () { return view ? view.zoom : 1; },
+    // The frame loop: whether it is scheduled, and how many frames it has painted.
+    loop: function () { return { running: loopRunning, frames: loopFrames, visible: viewportVisible }; },
     // The same call the +/− buttons make: zoom about the viewport centre.
     setZoom: function (z) {
       if (!view) return 0;
@@ -1917,6 +1919,9 @@ import {
   // Off-screen pause: when the map scrolls out of view we stop the animation
   // loop and ambient timer (they otherwise run for the page's whole life).
   let viewportVisible = true, waveT0 = 0, frameRef = null, loopRunning = false;
+  // Frames the loop has painted since load; the checks read it to prove the
+  // loop is asleep when it says it is.
+  let loopFrames = 0;
   // Pan/zoom view. The map content lives in a `.map-zoom` wrapper (sized mapW×mapH)
   // that we scale about its centre and translate in screen px. The stage itself
   // stays untransformed (just centred) so pointer→map math stays exact.
@@ -1958,7 +1963,11 @@ import {
     panY = clamp(panY, -overY, overY);
   }
   // Start the animation loop if it isn't already running (the off-screen
-  // observer and the first build can both want to start it).
+  // observer and the first build can both want to start it). Under reduced
+  // motion the loop puts itself back to sleep as soon as a frame leaves
+  // nothing still changing, so this is also how anything that alters what the
+  // sea canvas shows (a story spilled, dissolved or re-routed) asks for its
+  // one repaint.
   function startLoop() {
     if (!frameRef || loopRunning) return;
     loopRunning = true;
@@ -2338,6 +2347,9 @@ import {
     }
 
     function stir(c, r, amp) {
+      // Reduced motion: a still sea stays still. Nothing is put into the
+      // ripple field, so the frame loop has nothing to settle and can sleep.
+      if (REDUCED) return;
       c = Math.round(c); r = Math.round(r);
       const i = exOf(r, c);
       if (i < 0) return;
@@ -3970,11 +3982,13 @@ import {
     function frame(now) {
       const t = (now - waveT0) / 1000;
       if (!viewportVisible) { loopRunning = false; return; } // off-screen: suspended
+      loopFrames++;
       // Spring step for the interactive ripple field, over the water cells
       // themselves rather than the whole grid: a quarter of the extended grid
       // is continent, and the open ocean cannot afford to visit it twice a
       // frame to be told so.
-      const NW = waterLen;
+      // (Reduced motion never stirs the field, so there is nothing to step.)
+      const NW = REDUCED ? 0 : waterLen;
       for (let w = 0; w < NW; w++) {
         const i = waterList[w];
         const n = nCount[i];
@@ -3997,7 +4011,7 @@ import {
          frames is most of the cost of the open ocean back for something nobody
          can see at 30 fps. The world grid is cleared and repainted every frame,
          which is why only the margin's rectangle is left standing. */
-      const farFrame = (marginOn && (++frameNo & 1) === 0) || !marginDrawn;
+      const farFrame = (marginOn && (++frameNo & 1) === 0) || !marginDrawn || REDUCED;
       if (farFrame) { sctx.clearRect(-OX, -OY, exW, exH); marginDrawn = true; }
       else sctx.clearRect(0, 0, mapW, mapH);
       const inkPalette = serifMode && serifPalette && serifPalette.usable ? serifPalette : null;
@@ -4150,6 +4164,17 @@ import {
       drawSeaText(sctx);
       // Drifting white clouds on top of the waves (fades out over Antarctica).
       drawClouds(t);
+      /* Reduced motion: the waves have no amplitude and the ripple field is
+         never stirred, so the only things a frame can change are the two
+         dissolve clocks stepSea() just advanced. Once they have arrived the
+         canvas is exactly what the next frame would paint, and the loop stops
+         rather than clear and repaint a still picture sixty times a second.
+         startLoop() wakes it for the next story. */
+      if (REDUCED && seaAlpha === seaTarget && idleAlpha === idleTarget &&
+          idleAlpha <= 0 && !idleRunning) {
+        loopRunning = false; animId = 0;
+        return;
+      }
       animId = requestAnimationFrame(frame);
     }
     frameRef = frame;
@@ -4252,7 +4277,9 @@ import {
       viewportVisible = visible;
       if (visible) {
         if (!frameRef) return;
-        if (REDUCED) return; // static map: nothing to restart
+        // Reduced motion: no ambient ripples, but one frame to repaint whatever
+        // was asked for while the map was away (the loop then stops itself).
+        if (REDUCED) { startLoop(); return; }
         if (ambientTimer === null) {
           ambientTimer = setInterval(() => {
             const i = waterList[(Math.random() * waterLen) | 0];
