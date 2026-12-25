@@ -3894,7 +3894,7 @@ import {
 
     // ---- Pointer interaction with the sea ----------------------------------
     let rect = { left: 0, top: 0 };
-    const drag = { active: false, moved: false, startX: 0, startY: 0, lastX: 0, lastY: 0 };
+    const drag = { active: false, moved: false, far: false, startX: 0, startY: 0, lastX: 0, lastY: 0 };
     const refreshRect = () => {
       const r = stage.getBoundingClientRect();
       rect = { left: r.left, top: r.top };
@@ -3945,6 +3945,10 @@ import {
       if (!drag.moved && (Math.abs(sx - drag.startX) > 4 || Math.abs(sy - drag.startY) > 4)) {
         drag.moved = true;
       }
+      // A press that wanders a little is still a press on a ring or a name;
+      // only a real pan swallows the click that ends it.
+      const reach = e.pointerType === "mouse" ? 10 : 16;
+      if (!drag.far && (Math.abs(sx - drag.startX) > reach || Math.abs(sy - drag.startY) > reach)) drag.far = true;
       if (drag.moved) {
         panX += sx - drag.lastX;
         panY += sy - drag.lastY;
@@ -4004,10 +4008,10 @@ import {
       // even when the button is released outside the stage.)
       drag.startX = sx; drag.startY = sy;
       drag.lastX = sx; drag.lastY = sy;
-      drag.active = true; drag.moved = false;
+      drag.active = true; drag.moved = false; drag.far = false;
     });
     // A gesture the browser took over (a page scroll) ends the drag cleanly.
-    listen("pointercancel", () => { drag.active = false; drag.moved = false; });
+    listen("pointercancel", () => { drag.active = false; drag.moved = false; drag.far = false; });
     listen("pointerup", (e) => {
       const wasTap = drag.active && !drag.moved;
       drag.active = false;
@@ -4055,9 +4059,9 @@ import {
     // pointer when it began: a ring, a place name and a cluster all sit on
     // the stage and answer clicks themselves. It stops here, before them.
     // A click from the keyboard (detail 0) is never the end of a drag, and
-    // `drag.moved` stays set until the next press.
+    // `drag.far` stays set until the next press.
     stage.addEventListener("click", (e) => {
-      if (drag.moved && e.detail !== 0) e.stopPropagation();
+      if (drag.far && e.detail !== 0) e.stopPropagation();
     }, true);
     // Tapping elsewhere dismisses the card and map reading view; panning doesn't.
     stage.addEventListener("click", (e) => {

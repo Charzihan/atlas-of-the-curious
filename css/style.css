@@ -1819,6 +1819,7 @@ dialog::backdrop {
 @page { margin: 12mm; }
 
 @media print {
+  .update-notice { display: none !important; }
   body.is-reading { background: #fff; }
   body.is-reading > *:not(#reader) { display: none !important; }
 

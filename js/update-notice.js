@@ -46,7 +46,18 @@
     notice.className = "toast update-notice";
     notice.setAttribute("role", "status");
     notice.style.pointerEvents = "auto"; // .toast is a passing message; this one has buttons
-    host().appendChild(notice);
+    // Inside a field note the foot row (Previous / Copy link / Next) is
+    // sticky at the bottom: the notice stands above it, not on it.
+    function place(next) {
+      next.appendChild(notice);
+      var foot = typeof next.querySelector === "function" ? next.querySelector(".dialog-foot") : null;
+      notice.style.bottom = "";
+      if (!foot || typeof foot.getBoundingClientRect !== "function" || typeof notice.getBoundingClientRect !== "function") return;
+      // Measured, not assumed: the dialog need not reach the window's edge.
+      var over = notice.getBoundingClientRect().bottom - (foot.getBoundingClientRect().top - 12);
+      if (over > 0) notice.style.bottom = (parseFloat(getComputedStyle(notice).bottom) || 0) + over + "px";
+    }
+    place(host());
 
     // Neither the dialog nor the field guide says when it opens or closes;
     // their state is watched where it lives (`open`, and the body's class).
@@ -54,7 +65,7 @@
     if (typeof MutationObserver === "function") {
       watch = new MutationObserver(function () {
         var next = host();
-        if (notice.parentNode && notice.parentNode !== next) next.appendChild(notice);
+        if (notice.parentNode && notice.parentNode !== next) place(next);
       });
       watch.observe(document.body, { attributes: true, attributeFilter: ["class"] });
       var dialogs = document.querySelectorAll("dialog");

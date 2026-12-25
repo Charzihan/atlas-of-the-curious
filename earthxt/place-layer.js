@@ -94,7 +94,9 @@ export class PlaceLayer {
       // The browser focuses a tapped ring between the finger's release and
       // its click: that focus is the tap's too, and waits for the click.
       let released = -Infinity;
-      button.addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') released = performance.now(); });
+      const stamp = event => { if (event.pointerType !== 'mouse') released = performance.now(); };
+      button.addEventListener('pointerdown', stamp);
+      button.addEventListener('pointerup', stamp);
       button.addEventListener('focus', () => { if (performance.now() - released > TAP_FOCUS_MS) inspect(); });
       button.addEventListener('pointerleave', () => this.scheduleHide());
       button.addEventListener('blur', () => this.scheduleHide());

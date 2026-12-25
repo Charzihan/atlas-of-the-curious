@@ -253,13 +253,14 @@ function boot(win, doc) {
   // a note that scrolls only a little keeps its title in view.
   const closeButton = $("dialog-close");
   const headEl = $("dialog-head");
+  let syncStrip = () => {};
   if (closeButton && headEl && closeButton.parentNode === dialog) {
     const strip = doc.createElement("div");
     strip.className = "dialog-top";
     strip.setAttribute("aria-hidden", "true");
     dialog.insertBefore(strip, closeButton);
     // 28px: the first line of the body is about to reach the button.
-    const syncStrip = () => {
+    syncStrip = () => {
       const left = headEl.getBoundingClientRect().bottom - dialog.getBoundingClientRect().top;
       dialog.classList.toggle("is-scrolled", dialog.scrollTop > 0 && left <= 28);
     };
@@ -1211,6 +1212,7 @@ function boot(win, doc) {
     // The head's text goes in before the dialog is shown, so the one geometry
     // read below sees the header at its real height.
     fillChrome(place);
+    const fresh = !dialog.open || currentId !== place.id;
     if (!dialog.open) {
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
@@ -1218,6 +1220,9 @@ function boot(win, doc) {
     if (!geom.read) readGeometry();
     stopStepAnimation();
     paint(computeLayout(place));
+    // A note starts at its top: the browser keeps a dialog's scroll offset
+    // from the last time it was open, and no scroll event says so.
+    if (fresh) { dialog.scrollTop = 0; syncStrip(); }
     highlight(place.id);
     syncIndex(place);
   }
