@@ -1232,6 +1232,20 @@
     });
   }
 
+  // The empty state's suggestions: a search that does match, or a clean slate.
+  emptyEl.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest && e.target.closest(".empty-try");
+    if (!b) return;
+    if (b.hasAttribute("data-clear")) { window.ATLAS_CLEAR_FILTER(); }
+    else {
+      state.query = b.getAttribute("data-query") || "";
+      searchInput.value = state.query;
+      setCategory("all");
+    }
+    // The pressed button has just been hidden with its sentence.
+    resultsStatus.focus({ preventScroll: true });
+  });
+
   // --- Rendering ---------------------------------------------------------
   var firstLayout = true;
 
@@ -1552,6 +1566,11 @@
     e.preventDefault(); // never navigate away from the page
     state.query = searchInput.value;
     render();
+    // Enter goes to the matches, as the map's "List them" does (js/views.js
+    // scrolls to the list and focuses its first card). With none there is
+    // nowhere to go, and the field keeps the focus for another try.
+    var lister = $("atlas-filter-view");
+    if (state.query.trim() && lister && visiblePlaces().length) { lister.click(); return; }
     // Blurring dismisses an on-screen keyboard; with a real keyboard it would
     // only throw the focus away.
     if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) searchInput.blur();

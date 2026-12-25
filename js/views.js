@@ -184,6 +184,9 @@ if (section && globeView) {
     filter.hidden = !active;
     // Phones keep this row on screen either way (css/globe.css), so an
     // unfiltered map still says what it shows.
+    // Nothing to list when nothing matches.
+    const lister = document.getElementById("atlas-filter-view");
+    if (lister) lister.hidden = active && shown === 0;
     if (!active) { filterText.textContent = `All ${total} places`; return; }
     // The count always shows; the scope can give way on a narrow toolbar.
     const scope = [query && `“${query}”`, category].filter(Boolean).join(" in ");
@@ -193,6 +196,10 @@ if (section && globeView) {
     const rest = document.createElement("span");
     rest.className = "filter-scope";
     rest.textContent = ` places${scope ? ` match ${scope}` : ""}`;
+    if (shown === 0) {
+      count.textContent = "No places";
+      rest.textContent = scope ? ` match ${scope}` : "";
+    }
     filterText.replaceChildren(count, rest);
   };
   window.addEventListener("atlas:filter", (event) => showFilter(event.detail));

@@ -427,6 +427,16 @@ body {
   padding: 60px 0 80px; font-size: 1.05rem;
 }
 
+/* The ways out of an empty result, as links in the sentence. */
+.empty-try {
+  font: inherit; color: var(--gold);
+  background: none; border: 0; padding: 0;
+  text-decoration: underline; text-underline-offset: 3px;
+  cursor: pointer;
+}
+.empty-try:hover { color: var(--ink); }
+.empty-try:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px; }
+
 /* ---------- Dialog ---------- */
 dialog {
   border: 1px solid var(--line);
