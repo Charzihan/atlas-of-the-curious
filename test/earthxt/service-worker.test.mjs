@@ -116,6 +116,10 @@ test('precache and runtime fills bypass the HTTP cache and stay inside the scope
   await sw.request(`${SUB}js/not-precached.js`);
   assert.equal(sw.requests.at(-1).cache, 'no-cache');
   assert.equal(sw.requests.at(-1).url, `${SUB}js/not-precached.js`);
+  // The raw raster a browser without DecompressionStream asks for is not in
+  // the lists; it is stored when the globe first fetches it.
+  await sw.request(`${SUB}earthxt/data/world.bin`);
+  assert.ok(sw.own().has(`${SUB}earthxt/data/world.bin`));
 });
 
 test('the background fetch resumes on a later visit, shares a download in flight, and respects the data saver', async () => {
