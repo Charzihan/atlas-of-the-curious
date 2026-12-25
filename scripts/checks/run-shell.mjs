@@ -506,6 +506,20 @@ await check("without JavaScript the header is solid and the notice sits below it
   expect(h.noteTop !== null && h.noteTop >= h.headerBottom - TOL,
     `the notice starts at ${h.noteTop}px, under a header that ends at ${h.headerBottom}px`);
   expect(h.frame < 450, `the empty map frame is ${Math.round(h.frame)}px tall`);
+  // Nothing on show that only a script could fill or answer, and a way on
+  // to the pages that need none.
+  const left = await page.evaluate(() => {
+    const shown = (el) => { const box = el.getBoundingClientRect(); return box.width > 1 && box.height > 1 && getComputedStyle(el).visibility !== "hidden"; };
+    return {
+      dead: Array.from(document.querySelectorAll("button, input, select, #daily-pick, #text-atlas .atlas-overlay")).filter(shown)
+        .map((el) => el.id || el.className || el.tagName),
+      links: Array.from(document.querySelectorAll(".noscript a")).filter(shown).map((a) => a.getAttribute("href")),
+      heading: shown(document.getElementById("hero-title"))
+    };
+  });
+  expect(!left.dead.length, `controls and boxes that do nothing without scripts are shown: ${left.dead.join(", ")}`);
+  expect(left.links.length === 1 && left.links[0] === "places/", `the notice links ${JSON.stringify(left.links)}, not the plain pages`);
+  expect(left.heading, "the page's heading is still shown");
   return context;
 });
 

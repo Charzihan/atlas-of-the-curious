@@ -5,9 +5,10 @@
    query would leave out the ones that do not know it). The page's markup
    starts in the full-screen layout (body.atlas-full, body.header-over-atlas)
    so a wide screen's first paint does not shift; with no script there is no
-   map to fill the window. The page falls back to the intro band over the
-   field notes' heading, the header on solid ground, and the empty map frame,
-   its tools and its key step aside. */
+   map to fill the window. The page falls back to the header on solid ground,
+   the notice with its link to the plain pages (places/), the field notes'
+   heading and the footer. Everything a script would have filled or answered
+   steps aside: a control that does nothing is worse than none. */
 body.atlas-full.header-over-atlas .site-header {
   position: sticky;
   background: rgba(11, 16, 32, 0.85);
@@ -15,10 +16,12 @@ body.atlas-full.header-over-atlas .site-header {
   backdrop-filter: blur(10px);
   transition: none; /* this sheet arrives after the first paint: no fade */
 }
-body.atlas-full #text-atlas .atlas-frame { height: auto; }
-body.atlas-full #text-atlas .map-viewport,
-body.atlas-full #text-atlas .atlas-foot,
-body.atlas-full #text-atlas .skip-link { display: none; }
-@media (min-width: 1100px) {
-  body.atlas-full #text-atlas .atlas-overlay { display: grid; }
-}
+/* The map section: its intro and key describe a map that is not drawn. */
+#text-atlas,
+/* Search, today's pick with its two buttons, the filter row, and the list
+   they would have filled. */
+#search-form,
+#daily-pick,
+.controls,
+#results-status,
+#grid { display: none; }
