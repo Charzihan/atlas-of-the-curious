@@ -74,7 +74,8 @@
 </head>
 <!-- The full-screen classes are in the markup so a wide screen's first paint
      is already the full-screen atlas; js/views.js keeps header-over-atlas in
-     step with scrolling, and css/globe.css undoes both without JavaScript. -->
+     step with scrolling. Without JavaScript css/noscript.css (linked below)
+     undoes both; if js/views.js never runs, js/app.js takes them off. -->
 <body class="atlas-full header-over-atlas">
   <header class="site-header">
     <div class="wrap header-inner">
@@ -97,6 +98,7 @@
   <main>
     <!-- First in the page, where a visitor without JavaScript will see it. -->
     <noscript>
+      <link rel="stylesheet" href="css/noscript.css">
       <p class="noscript">The maps and the list on this page are drawn with JavaScript, which is switched off here. Every place’s field note is still in the dataset, as plain text: <a href="js/data.js">js/data.js</a>.</p>
     </noscript>
     <section class="atlas" id="text-atlas" data-view="flat" aria-label="The atlas map">

@@ -1916,6 +1916,19 @@
   stampEntry(null);
   route();
   syncTitle();
+  // The full-screen classes are in index.html's markup, and js/views.js is
+  // what keeps them true: it places the tools and returns the header to solid
+  // ground once the atlas has scrolled away. If that module never ran (its
+  // fetch failed, or it threw on the way), the header would stay fixed and
+  // transparent over the whole page, so the page goes back to the stacked
+  // layout, which needs nothing from it.
+  var checkViews = function () {
+    if (window.ATLAS_VIEWS_READY === true) return;
+    document.body.classList.remove("atlas-full", "header-over-atlas");
+  };
+  if (document.readyState === "complete") setTimeout(checkViews, 0);
+  else window.addEventListener("load", checkViews);
+
   // Service worker (offline cache). Only on http(s) — file:// can't register.
   // Register at (or after) load so the page's own resources are served first.
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {

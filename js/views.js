@@ -89,11 +89,13 @@ if (section && globeView) {
   document.body.classList.add("atlas-full");
   // While the atlas lies under the header, the full-screen atlas's header
   // floats clear over it; further down the page it keeps its solid ground.
+  // A browser that cannot tell when the atlas has scrolled away keeps the
+  // header solid throughout, rather than transparent over the whole page.
   if (typeof IntersectionObserver === "function") {
     new IntersectionObserver(([entry]) => {
       document.body.classList.toggle("header-over-atlas", entry.isIntersecting);
     }, { rootMargin: "0px 0px -90% 0px" }).observe(section);
-  }
+  } else document.body.classList.remove("header-over-atlas");
 
   // The mark the Globe button leaves on the entry it pushes. It is good for
   // this page load only: after a reload the entry behind belongs to another
@@ -290,4 +292,6 @@ if (section && globeView) {
   }
 
   if (isGlobeHash(location.hash)) setView("globe");
+  // js/app.js waits for this at load before it trusts the full-screen layout.
+  window.ATLAS_VIEWS_READY = true;
 }

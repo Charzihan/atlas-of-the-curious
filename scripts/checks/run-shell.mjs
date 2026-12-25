@@ -435,6 +435,51 @@ await check("the full-screen class is in the markup, so nothing shifts when the 
   return context;
 });
 
+// The other side of that: the classes are only true while js/views.js keeps
+// them so, and nothing does without scripts.
+const headerState = (page) => page.evaluate(() => {
+  const header = document.querySelector(".site-header");
+  const style = getComputedStyle(header);
+  const note = document.querySelector(".noscript");
+  return {
+    position: style.position, background: style.backgroundColor,
+    headerBottom: header.getBoundingClientRect().bottom,
+    noteTop: note ? note.getBoundingClientRect().top : null,
+    frame: document.querySelector(".atlas-frame").getBoundingClientRect().height
+  };
+});
+
+await check("if js/views.js never runs, the header goes back to solid ground", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  await page.route("**/js/views.js", (route) => route.abort());
+  await page.goto(server.origin + "/", { waitUntil: "load" });
+  await page.waitForFunction(() => !!document.querySelector("#grid .card"), null, { timeout: 10000 });
+  await page.evaluate(() => document.querySelector("#grid .card").scrollIntoView({ behavior: "instant", block: "start" }));
+  await page.waitForTimeout(400);
+  const h = await headerState(page);
+  expect(h.position !== "fixed" && h.background !== "rgba(0, 0, 0, 0)",
+    `over the field notes the header is ${h.position} on ${h.background}`);
+  return context;
+});
+
+await check("without JavaScript the header is solid and the notice sits below it", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, javaScriptEnabled: false, serviceWorkers: "block" });
+  const page = await context.newPage();
+  // As a browser that does not know the `scripting` media feature sees it.
+  await page.route("**/css/*.css", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/\(scripting: none\)/g, "(width: 1px)") });
+  });
+  await page.goto(server.origin + "/", { waitUntil: "load" });
+  const h = await headerState(page);
+  expect(h.position !== "fixed" && h.background !== "rgba(0, 0, 0, 0)", `the header is ${h.position} on ${h.background}`);
+  expect(h.noteTop !== null && h.noteTop >= h.headerBottom - TOL,
+    `the notice starts at ${h.noteTop}px, under a header that ends at ${h.headerBottom}px`);
+  expect(h.frame < 450, `the empty map frame is ${Math.round(h.frame)}px tall`);
+  return context;
+});
+
 await server.stop();
 await browser.close();
 

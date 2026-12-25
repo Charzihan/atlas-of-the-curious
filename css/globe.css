@@ -642,24 +642,10 @@
   body.atlas-full .atlas-more:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
 }
 
-/* Without JavaScript there is no map to fill the window: the page falls back
-   to the intro band over the field notes' heading, the header on solid
-   ground, and the empty map frame, its tools and its key step aside. */
-@media (scripting: none) {
-  body.atlas-full.header-over-atlas .site-header {
-    position: sticky;
-    background: rgba(11, 16, 32, 0.85);
-    border-bottom-color: var(--line);
-    backdrop-filter: blur(10px);
-  }
-  body.atlas-full #text-atlas .atlas-frame { height: auto; }
-  body.atlas-full #text-atlas .map-viewport,
-  body.atlas-full #text-atlas .atlas-foot,
-  body.atlas-full #text-atlas .skip-link { display: none; }
-}
-@media (scripting: none) and (min-width: 1100px) {
-  body.atlas-full #text-atlas .atlas-overlay { display: grid; }
-}
+/* Without JavaScript there is no map to fill the window: css/noscript.css,
+   which index.html links from inside <noscript>, puts the page back in its
+   stacked reading order. When the scripts run but js/views.js does not, the
+   page drops both classes itself (js/app.js). */
 
 /* ---------- Forced colours (Windows contrast themes) ---------- */
 /* The map is a picture: its glyph colours are tuned for the dark ground, so
