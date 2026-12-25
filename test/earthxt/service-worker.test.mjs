@@ -4,21 +4,53 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { root, runtimeGraph } from '../../scripts/earthxt/graph.mjs';
 
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { generate, staticClosure } from '../../scripts/build-sw.mjs';
+
 const source = await readFile(new URL('sw.js', root), 'utf8');
-const { CORE, CACHE, PREFIX } = runInNewContext(`${source}\n({ CORE, CACHE, PREFIX });`, { self: { addEventListener() {} } });
+const lists = runInNewContext(`${source}\n({ SHELL, LATER, CORE, CACHE, PREFIX });`, { self: { addEventListener() {} } });
+const { CACHE, PREFIX } = lists, [SHELL, LATER, CORE] = [lists.SHELL, lists.LATER, lists.CORE].map(list => [...list]);
+const dir = fileURLToPath(root);
+const shipped = path => existsSync(new URL(`.${path.endsWith('/') ? `${path}index.html` : path}`, root));
+
+test('the precache block of sw.js is what scripts/build-sw.mjs writes for this tree', () => {
+  assert.equal(source, generate(dir, source), 'run: pnpm build-sw');
+  assert.equal(generate(dir, generate(dir, source)), source, 'the generator is idempotent');
+  assert.match(CACHE, /^atlas-of-the-curious-v\d{10}$/);
+  assert.ok(CACHE.startsWith(PREFIX));
+  // The name follows the shipped bytes and the worker's own code.
+  assert.notEqual(generate(dir, source.replace('"fetch"', '"fetch" ')).match(/const CACHE = [^;]+/)[0], source.match(/const CACHE = [^;]+/)[0]);
+});
+
+test('every listed file exists once, and the flat atlas starts from SHELL alone', () => {
+  assert.equal(new Set(CORE).size, CORE.length);
+  for (const path of CORE) assert.ok(shipped(path), path);
+  for (const file of staticClosure(dir, 'index.html')) assert.ok(SHELL.includes(`/${file}`.replace(/\/index\.html$/, '/')), file);
+  assert.ok(SHELL.includes('/') && SHELL.includes('/js/text-worker.js') && SHELL.includes('/manifest.webmanifest'));
+  // Megabytes a first visit may never draw stay out of the install, and the
+  // social image and the raw raster beside a packed one are never stored.
+  assert.ok(!SHELL.some(path => path.startsWith('/earthxt/')));
+  assert.ok(!CORE.some(path => /og-cover|\/img\/og\//.test(path)));
+  const packed = existsSync(new URL('earthxt/data/world.bin.pack', root));
+  assert.equal(CORE.includes('/earthxt/data/world.bin'), !packed);
+  assert.equal(CORE.includes('/earthxt/data/world.bin.pack'), packed);
+});
 
 test('service worker precaches every globe dependency', async () => {
-  assert.equal(CACHE, 'atlas-of-the-curious-v19');
-  assert.ok(CACHE.startsWith(PREFIX));
-  assert.ok(CORE.includes('/earthxt/'));
-  for (const file of (await runtimeGraph()).keys()) assert.ok(CORE.includes(`/${file}`.replace(/\/index\.html$/, '/')), file);
+  assert.ok(LATER.includes('/earthxt/'));
+  for (const file of (await runtimeGraph()).keys()) {
+    // The raw raster is only a fallback once a packed one ships.
+    if (file === 'earthxt/data/world.bin' && !CORE.includes(`/${file}`)) continue;
+    assert.ok(CORE.includes(`/${file}`.replace(/\/index\.html$/, '/')), file);
+  }
 });
 
 // The real sw.js over an in-memory Cache Storage. `fetch` answers each request;
 // `names` are caches the origin already holds (this site's and other projects').
 const ROOT = 'https://atlas.example', SUB = 'https://atlas.example/atlas-of-the-curious/';
 const answer = (url, status = 200, extra = {}) => ({ url, status, ok: status >= 200 && status < 300, type: 'basic', redirected: false, clone() { return this; }, ...extra });
-function worker({ scope, fetch = async request => answer(request.url), names = [] }) {
+function worker({ scope, fetch = async request => answer(request.url), names = [], saveData = false }) {
   const handlers = new Map(), stores = new Map(names.map(name => [name, new Map()])), requests = [];
   const tracked = async request => { requests.push(request); return fetch(request); };
   const keyOf = key => typeof key === 'string' ? key : key.url;
@@ -36,7 +68,7 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
   class Response { static redirect(url) { return { redirect: url }; } static error() { return { error: true }; } }
   runInNewContext(source, {
     URL, Request, Response,
-    self: { location: { origin: ROOT }, registration: scope && { scope }, clients: { claim: async () => {} },
+    self: { location: { origin: ROOT }, registration: scope && { scope }, clients: { claim: async () => {} }, navigator: { connection: { saveData } },
       addEventListener: (name, callback) => handlers.set(name, callback), skipWaiting() {} },
     fetch: tracked,
     caches: { open: async name => cache(name), keys: async () => [...stores.keys()], delete: async name => stores.delete(name),
@@ -44,31 +76,81 @@ function worker({ scope, fetch = async request => answer(request.url), names = [
   });
   const settle = () => new Promise(resolve => setTimeout(resolve, 5));
   const lifecycle = name => new Promise(resolve => handlers.get(name)({ waitUntil: promise => promise.then(resolve) }));
+  // Work an event keeps the worker alive for; `idle` resolves once it is done.
+  const pending = [];
+  const idle = async () => { while (pending.length) await pending.pop(); await settle(); };
   const request = async (url, mode = 'no-cors') => {
     let response;
-    handlers.get('fetch')({ request: mode === 'navigate' ? { method: 'GET', mode, url } : new Request(url), respondWith: promise => { response = promise; } });
+    handlers.get('fetch')({ request: mode === 'navigate' ? { method: 'GET', mode, url } : new Request(url),
+      respondWith: promise => { response = promise; }, waitUntil: promise => { pending.push(promise); } });
     const result = await response;
     await settle();
     return result;
   };
-  return { stores, requests, install: () => lifecycle('install'), activate: () => lifecycle('activate'), request, navigate: url => request(url, 'navigate'),
+  return { stores, requests, idle, install: () => lifecycle('install'), activate: () => lifecycle('activate'), request, navigate: url => request(url, 'navigate'),
     own: () => stores.get(CACHE) };
 }
 const offline = async () => { throw new Error('offline'); };
 
+const urls = (paths, base = SUB) => paths.map(path => base + path.slice(1));
+
 test('precache and runtime fills bypass the HTTP cache and stay inside the scope', async () => {
   const sw = worker({ scope: SUB });
   await sw.install();
-  assert.ok(sw.requests.length > 40);
-  for (const request of sw.requests) {
-    assert.equal(request.cache, 'no-cache');
-    assert.ok(request.url.startsWith(SUB), request.url);
-  }
-  assert.ok(sw.own().has(`${SUB}earthxt/data/world.json`));
-  assert.equal(new Set(sw.requests.map(request => request.url)).size, sw.requests.length, 'no file is fetched twice');
+  assert.deepEqual(sw.requests.map(request => request.url), urls(SHELL), 'install stores the shell and nothing else');
+  await sw.activate();
+  await sw.idle();
+  assert.deepEqual(sw.requests.map(request => request.url), urls(CORE), 'the rest follows after activation, no file twice');
+  assert.deepEqual([...sw.own().keys()].sort(), urls(CORE).sort());
+  for (const request of sw.requests) assert.equal(request.cache, 'no-cache');
   await sw.request(`${SUB}js/not-precached.js`);
   assert.equal(sw.requests.at(-1).cache, 'no-cache');
   assert.equal(sw.requests.at(-1).url, `${SUB}js/not-precached.js`);
+});
+
+test('the background fetch resumes on a later visit, shares a download in flight, and respects the data saver', async () => {
+  // Cut short: the first run loses everything after the globe page.
+  let online = true;
+  const sw = worker({ scope: SUB, fetch: async request => {
+    if (!online && !request.url.endsWith('/earthxt/')) throw new Error('offline');
+    return answer(request.url);
+  } });
+  await sw.install();
+  online = false;
+  await sw.activate();
+  await sw.idle();
+  assert.ok(sw.own().has(`${SUB}earthxt/`) && !sw.own().has(`${SUB}earthxt/data/world.json`));
+  online = true;
+  await sw.navigate(SUB);
+  await sw.idle();
+  assert.deepEqual([...sw.own().keys()].sort(), urls(CORE).sort());
+  const count = sw.requests.length;
+  await sw.navigate(SUB);
+  await sw.idle();
+  assert.equal(sw.requests.length, count + 1, 'a complete cache costs a later visit nothing but its own page');
+
+  // A page asks for the first background file while its copy is on the way.
+  const first = SUB + LATER[0].slice(1);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const slow = worker({ scope: SUB, fetch: async request => { if (request.url === first) await gate; return answer(request.url); } });
+  await slow.install();
+  await slow.activate();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const asked = slow.request(first);
+  release();
+  assert.equal((await asked).url, first);
+  await slow.idle();
+  assert.equal(slow.requests.filter(request => request.url === first).length, 1);
+
+  const lean = worker({ scope: SUB, saveData: true });
+  await lean.install();
+  await lean.activate();
+  await lean.navigate(SUB);
+  await lean.idle();
+  assert.deepEqual([...lean.own().keys()].sort(), urls(SHELL).sort());
+  await lean.request(`${SUB}earthxt/app.js`);
+  assert.ok(lean.own().has(`${SUB}earthxt/app.js`), 'still stored when a page asks for it');
 });
 
 test('activation deletes this site\'s older caches and leaves every other project\'s alone', async () => {
@@ -104,6 +186,8 @@ test('a failed navigation leaves the stored page intact, and query strings add n
     return answer(request.url, mode === 'ok' ? 200 : 503, { body: mode });
   } });
   await sw.install();
+  await sw.activate();
+  await sw.idle();
   const size = sw.own().size;
   mode = '503';
   assert.equal((await sw.navigate(SUB)).status, 503);
@@ -119,9 +203,12 @@ test('a failed navigation leaves the stored page intact, and query strings add n
 test('offline navigations get their own page or a redirect to one that works, at the root and under a subpath', async () => {
   for (const [base, scope] of [[`${ROOT}/`, undefined], [SUB, SUB]]) {
     let online = true;
-    const sw = worker({ scope, fetch: async request => { if (!online) throw new Error('offline'); return answer(request.url); } });
+    // One share page never reaches the cache (the background fetch was cut short).
+    const sw = worker({ scope, fetch: async request => { if (!online || request.url.includes('/places/petra/')) throw new Error('offline'); return answer(request.url); } });
     await sw.install();
+    await sw.activate();
     await sw.navigate(`${base}places/angkor-wat/`);
+    await sw.idle();
     online = false;
     // The atlas page resolves its assets relative to the root, so it is never
     // served in place at another depth.
@@ -130,7 +217,7 @@ test('offline navigations get their own page or a redirect to one that works, at
       ['earthxt/somewhere', { url: `${base}earthxt/` }],
       ['places/angkor-wat/', { url: `${base}places/angkor-wat/` }], ['places/angkor-wat/index.html', { url: `${base}places/angkor-wat/` }],
       ['places/petra/', { redirect: `${base}#/place/petra` }], ['places/petra/index.html', { redirect: `${base}#/place/petra` }],
-      ['places/', { redirect: base }], ['nonexistent/page', { redirect: base }],
+      ['nonexistent/page', { redirect: base }], ['places/no-such-place/', { redirect: `${base}#/place/no-such-place` }],
     ]) {
       const response = await sw.navigate(base + path);
       for (const [key, value] of Object.entries(expected)) assert.equal(response[key], value, path);
