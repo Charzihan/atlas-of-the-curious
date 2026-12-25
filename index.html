@@ -33,7 +33,10 @@
   <script src="js/map.js" type="module" defer></script>
   <script src="js/views.js" type="module" defer></script>
 </head>
-<body>
+<!-- The full-screen classes are in the markup so a wide screen's first paint
+     is already the full-screen atlas; js/views.js keeps header-over-atlas in
+     step with scrolling, and css/globe.css undoes both without JavaScript. -->
+<body class="atlas-full header-over-atlas">
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="#/">

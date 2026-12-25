@@ -48,7 +48,9 @@ if (section && globeView) {
     else globe?.then((controller) => controller?.setActive(false));
   }
 
-  // Wide screens give either view the whole window (css/globe.css).
+  // Wide screens give either view the whole window (css/globe.css). Both
+  // classes are already in index.html's markup, so the first paint is the
+  // full-screen layout; this only covers a page served without them.
   document.body.classList.add("atlas-full");
   // While the atlas lies under the header, the full-screen atlas's header
   // floats clear over it; further down the page it keeps its solid ground.

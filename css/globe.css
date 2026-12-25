@@ -509,10 +509,11 @@
 /* On wide screens either view, flat map or globe, fills the window: the site
    header floats over it (brand top left, search top right), the intro band
    steps aside, and the legend and readout sit in the lower-left corner
-   instead of a bar below the map. js/views.js sets body.atlas-full, and
-   body.header-over-atlas while the header floats over the atlas, so the
-   header keeps its solid ground over the rest of the page. Phones and tablets
-   keep the stacked layout, where page scrolling needs the room. */
+   instead of a bar below the map. index.html carries body.atlas-full and
+   body.header-over-atlas from the first paint; js/views.js drops the second
+   once the atlas has scrolled away, so the header keeps its solid ground over
+   the rest of the page. Phones and tablets keep the stacked layout, where
+   page scrolling needs the room. */
 @media (min-width: 1100px) {
   body.atlas-full .site-header {
     position: fixed; left: 0; right: 0; top: 0;
@@ -545,4 +546,23 @@
   body.atlas-full .atlas-foot-inner { max-width: none; padding: 0; flex-direction: column; align-items: flex-start; gap: 10px; }
   body.atlas-full .atlas-legend { flex-direction: column; gap: 6px; }
   body.atlas-full .atlas-scale { font-size: 0.72rem; line-height: 1.5; }
+}
+
+/* Without JavaScript there is no map to fill the window: the page falls back
+   to the intro band over the field notes' heading, the header on solid
+   ground, and the empty map frame, its tools and its key step aside. */
+@media (scripting: none) {
+  body.atlas-full.header-over-atlas .site-header {
+    position: sticky;
+    background: rgba(11, 16, 32, 0.85);
+    border-bottom-color: var(--line);
+    backdrop-filter: blur(10px);
+  }
+  body.atlas-full #text-atlas .atlas-frame { height: auto; }
+  body.atlas-full #text-atlas .map-viewport,
+  body.atlas-full #text-atlas .atlas-foot,
+  body.atlas-full #text-atlas .skip-link { display: none; }
+}
+@media (scripting: none) and (min-width: 1100px) {
+  body.atlas-full #text-atlas .atlas-overlay { display: grid; }
 }
