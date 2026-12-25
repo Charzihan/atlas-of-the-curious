@@ -21,16 +21,48 @@ if (section && globeView) {
 
   const isGlobeHash = (hash) => /^#\/globe(?:\/|$)/.test(hash || "");
 
+  // The globe's engine arrives on demand. When the import itself fails (the
+  // network, a file missing after a deploy) nothing of the globe has run, so
+  // the failure is said where the globe would be and can be tried again; a
+  // retry asks for a fresh URL, since a browser may remember the failed one.
+  // A failure inside mountGlobe writes its own message (earthxt/app.js) and is
+  // not retried: its listeners are already attached.
+  const loading = document.getElementById("loading");
+  const loadingParts = loading ? [...loading.childNodes] : [];
+  let attempts = 0;
   function mountGlobe() {
     if (!globe) {
-      globe = import("../earthxt/app.js")
-        .then((module) => module.mountGlobe({ embedded: true }))
+      let imported = false;
+      const pending = import(attempts ? `../earthxt/app.js?retry=${attempts}` : "../earthxt/app.js")
+        .then((module) => { imported = true; return module.mountGlobe({ embedded: true }); })
         .catch((error) => {
           console.warn("The globe could not start:", error);
+          if (!imported && globe === pending) { globe = null; attempts += 1; showGlobeFailure(); }
           return null;
         });
+      globe = pending;
     }
     return globe;
+  }
+  function startGlobe() {
+    mountGlobe().then((controller) => { if (view === "globe") controller?.setActive(true); });
+  }
+  function showGlobeFailure() {
+    if (!loading) return;
+    const text = document.createElement("span");
+    text.textContent = "The globe could not load. Check your connection, then try again; the flat map still works.";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "map-btn";
+    retry.textContent = "Try again";
+    retry.addEventListener("click", () => {
+      loading.classList.remove("is-failed");
+      loading.replaceChildren(...loadingParts);
+      if (view === "globe") startGlobe();
+    });
+    loading.classList.add("is-failed");
+    loading.replaceChildren(text, retry);
+    loading.hidden = false;
   }
 
   function setView(next) {
@@ -44,7 +76,7 @@ if (section && globeView) {
     }
     // js/map.js pauses its sea and clouds while the globe is up.
     window.dispatchEvent(new CustomEvent("atlas:view", { detail: next }));
-    if (next === "globe") mountGlobe().then((controller) => { if (view === "globe") controller?.setActive(true); });
+    if (next === "globe") startGlobe();
     else globe?.then((controller) => controller?.setActive(false));
   }
 
