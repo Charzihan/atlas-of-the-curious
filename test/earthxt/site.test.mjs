@@ -48,3 +48,46 @@ test('site.json is the one source of the public URL, and the hand-written head o
   assert.equal(attribute(html, 'property="og:description"', 'content'), description);
   assert.equal(attribute(html, 'name="twitter:description"', 'content'), description);
 });
+
+const { build } = await import('../../scripts/build-place-pages.mjs');
+const generated = build();
+
+test('the committed place pages, their index and the sitemap are what the generator writes today', async () => {
+  for (const [file, text] of generated) assert.equal(await read(file).catch(() => null), text, `${file} is stale: run pnpm build`);
+  const { readdir } = await import('node:fs/promises');
+  const pages = (await readdir(new URL('places/', root), { recursive: true })).filter(name => name.endsWith('.html')).map(name => `places/${name.replaceAll('\\', '/')}`);
+  assert.deepEqual(pages.sort(), [...generated.keys()].filter(file => file.startsWith('places/')).sort(), 'no stray page under places/');
+});
+
+test('every place page is a complete share target that leads into the atlas and to its neighbours', () => {
+  const ids = [...generated.keys()].map(file => file.match(/^places\/([^/]+)\/index\.html$/)?.[1]).filter(Boolean);
+  assert.equal(ids.length, 40);
+  for (const id of ids) {
+    const html = generated.get(`places/${id}/index.html`), url = `${site.url}places/${id}/`;
+    assert.equal(attribute(html, 'rel="canonical"', 'href'), url);
+    assert.equal(attribute(html, 'property="og:url"', 'content'), url);
+    assert.equal(attribute(html, 'property="og:image"', 'content'), `${site.url}img/og-cover.png`);
+    assert.equal(attribute(html, 'name="twitter:card"', 'content'), 'summary_large_image');
+    const description = attribute(html, 'name="description"', 'content').replace(/&(?:#39|quot|amp|lt|gt);/g, '.');
+    assert.ok(description.length >= 100 && description.length <= 160, `${id}: ${description.length}`);
+    assert.ok(html.includes(`href="../../#/place/${id}"`) && html.includes(`href="../../#/globe/place/${id}"`), id);
+    // Local links resolve to shipped files: neighbours, the index, the root.
+    for (const [, href] of html.matchAll(/<a\b[^>]*\bhref="([^"#]*)[^"]*"/g)) {
+      if (/^[a-z]+:/.test(href)) continue;
+      const target = new URL(href, `https://x.invalid/places/${id}/`).pathname.slice(1);
+      assert.ok(target === '' || generated.has(`${target}index.html`) || /^(credits|about)\/$/.test(target), `${id}: ${href}`);
+    }
+  }
+  const hub = generated.get('places/index.html');
+  for (const id of ids) assert.ok(hub.includes(`href="${id}/"`), id);
+  assert.equal(attribute(hub, 'rel="canonical"', 'href'), `${site.url}places/`);
+});
+
+test('the sitemap lists the home page, the index and every place by absolute URL, once', () => {
+  const urls = [...generated.get('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
+  assert.equal(new Set(urls).size, urls.length);
+  assert.ok(urls.every(url => url.startsWith(site.url) && url.endsWith('/')));
+  assert.equal(urls[0], site.url);
+  assert.ok(urls.includes(`${site.url}places/`));
+  assert.equal(urls.filter(url => /\/places\/[^/]+\/$/.test(url)).length, 40);
+});

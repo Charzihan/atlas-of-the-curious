@@ -1,0 +1,76 @@
+/* Atlas of the Curious — what every generated static page shares
+   The public URL (site.json, the one committed source of it), the Content
+   Security Policy, HTML escaping, and the <head> of a page. Used by
+   scripts/build-place-pages.mjs; nothing here runs in the browser. */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+export const root = fileURLToPath(new URL("..", import.meta.url));
+export const site = JSON.parse(readFileSync(new URL("../site.json", import.meta.url), "utf8"));
+
+// The absolute public URL of a path below the site root ("" is the home page).
+export const abs = (path = "") => new URL(path, site.url).href;
+
+export const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+  "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; " +
+  "form-action 'self'; frame-ancestors 'self'";
+
+export function esc(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// "places/petra/" is two directories below the root: "../../".
+export const up = (path) => "../".repeat(path.split("/").length - 1);
+
+// The social preview every page shares: one image, its size and its alt text.
+const COVER = { path: "img/og-cover.png", width: 1200, height: 630, alt: `${site.name} — a text-rendered world map with 40 marked wonders` };
+
+/* The <head> of a generated page. `path` is the page's directory below the
+   site root, with its trailing slash; `type` the Open Graph type; `script` an
+   optional same-origin script below the root. Share cards and the canonical
+   link carry absolute URLs built from site.json. */
+export function head({ title, description, path, type = "website", script = "" }) {
+  const home = up(path), url = abs(path);
+  return `<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${esc(title)}</title>
+  <meta name="description" content="${esc(description)}">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b1020">
+  <link rel="canonical" href="${esc(url)}">
+  <meta property="og:type" content="${esc(type)}">
+  <meta property="og:site_name" content="${esc(site.name)}">
+  <meta property="og:url" content="${esc(url)}">
+  <meta property="og:title" content="${esc(title)}">
+  <meta property="og:description" content="${esc(description)}">
+  <meta property="og:image" content="${esc(abs(COVER.path))}">
+  <meta property="og:image:width" content="${COVER.width}">
+  <meta property="og:image:height" content="${COVER.height}">
+  <meta property="og:image:alt" content="${esc(COVER.alt)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${esc(title)}">
+  <meta name="twitter:description" content="${esc(description)}">
+  <meta name="twitter:image" content="${esc(abs(COVER.path))}">
+  <meta name="twitter:image:alt" content="${esc(COVER.alt)}">
+  <meta http-equiv="Content-Security-Policy" content="${CSP}">
+  <link rel="manifest" href="${home}manifest.webmanifest">
+  <link rel="icon" href="${home}img/icon.svg">
+  <link rel="stylesheet" href="${home}css/place.css">${script ? `\n  <script src="${home}${script}" defer></script>` : ""}
+</head>`;
+}
+
+// The closing lines of every generated page.
+export function foot() {
+  return `<p class="foot">
+      <span class="brand">&#10038;</span> ${esc(site.name)} &mdash; a static, dependency-free site. No cookies, no trackers, no external requests.
+      <br>
+      <span class="note">Coordinates approximate. Pack water, sunscreen, and humility.</span>
+    </p>`;
+}

@@ -145,3 +145,27 @@ h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); line-height: 1.1; margin: 4px 0 6px;
   color: var(--ink-dim); font-size: 0.82rem;
 }
 .foot .note { font-family: Verdana, Geneva, sans-serif; font-size: 0.72rem; }
+
+/* Neighbours in the dataset and the way to the full list, under the actions. */
+.more {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px;
+  margin-top: 26px;
+  font-family: Verdana, Geneva, sans-serif; font-size: 0.78rem; letter-spacing: 0.04em;
+}
+.more a, .index a, .foot a, .prose a { color: var(--gold); text-decoration: none; }
+.more a:hover, .index a:hover, .foot a:hover, .prose a:hover,
+.more a:focus-visible, .index a:focus-visible, .foot a:focus-visible, .prose a:focus-visible { text-decoration: underline; }
+
+/* places/index.html: the plain list of every place, one section per category.
+   The heading is the category badge of the place pages. */
+h2.badge { font-weight: normal; margin: 34px 0 4px; }
+.index { list-style: none; margin: 0; padding: 0; }
+.index li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.index a { font-size: 1.1rem; }
+.index .mark { color: var(--accent, var(--gold)); display: inline-block; width: 1.3em; }
+.index .where {
+  margin-left: 8px; color: var(--ink-dim);
+  font-family: Verdana, Geneva, sans-serif; font-size: 0.7rem;
+  text-transform: uppercase; letter-spacing: 0.08em;
+}
+.index .line { display: block; margin-left: 1.7rem; color: var(--ink-dim); font-size: 0.95rem; }
