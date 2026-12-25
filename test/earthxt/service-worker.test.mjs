@@ -190,6 +190,42 @@ test('the background fetch runs inside an event of its own, so the browser does 
   assert.equal(new Set(other.requests.map(request => request.url)).size, other.requests.length, 'no file twice');
 });
 
+test('a file a page is already downloading is not downloaded again by the background fetch', async () => {
+  // The visitor opens the globe a moment after load: the page asks for the
+  // raster itself, and the background list reaches it while that answer is
+  // still on its way.
+  const raster = CORE.find(path => path.startsWith('/earthxt/data/world.bin'));
+  const url = SUB + raster.slice(1);
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const sw = worker({ scope: SUB, selfMessage: false, fetch: async request => { if (request.url === url) await gate; return answer(request.url); } });
+  await sw.install();
+  await sw.activate();
+  const asked = sw.request(url);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(sw.message('fill'), 1);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(sw.requests.filter(request => request.url === url).length, 1, 'the background fetch waits for the page\'s copy');
+  release();
+  assert.equal((await asked).url, url);
+  await sw.idle();
+  assert.equal(sw.requests.filter(request => request.url === url).length, 1);
+  assert.deepEqual([...sw.own().keys()].sort(), urls(CORE).sort(), 'and goes on to the rest of the list');
+
+  // A page's download that fails does not stop the background fetch from trying the file itself.
+  let failures = 1;
+  const flaky = worker({ scope: SUB, selfMessage: false, fetch: async request => {
+    if (request.url === url && failures-- > 0) throw new Error('reset');
+    return answer(request.url);
+  } });
+  await flaky.install();
+  await flaky.activate();
+  await assert.rejects(flaky.request(url));
+  flaky.message('fill');
+  await flaky.idle();
+  assert.ok(flaky.own().has(url));
+});
+
 test('activation deletes this site\'s older caches and leaves every other project\'s alone', async () => {
   const sw = worker({ scope: SUB, names: ['atlas-of-the-curious-v17', 'portfolio-v3', 'another-project-assets'] });
   await sw.install();
