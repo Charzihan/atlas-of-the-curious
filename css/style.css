@@ -1773,6 +1773,9 @@ html { scroll-padding-top: 92px; }
 :root[data-motion="paused"] .map-marker.is-pulsing .map-marker-ring,
 :root[data-motion="paused"] .map-user-ring { animation: none; }
 :root[data-motion="paused"] .card { transition: none; }
+/* Behind the reader (an opaque overlay) the markers do not pulse either. */
+body.is-reading .map-marker,
+body.is-reading .map-marker-ring { animation: none; }
 
 /* Phones: the flat sea steps further back on a small, dense map. */
 @media (max-width: 640px) { .map-sea:not(.map-clouds) { opacity: 0.3; } }

@@ -1922,6 +1922,9 @@ import {
   // Frames the loop has painted since load; the checks read it to prove the
   // loop is asleep when it says it is.
   let loopFrames = 0;
+  // While a field note is open over the map the sea is scenery behind a
+  // blurred backdrop: frames closer together than this are skipped (0 = none).
+  let frameGapMs = 0, lastFrameAt = 0;
   // Pan/zoom view. The map content lives in a `.map-zoom` wrapper (sized mapW×mapH)
   // that we scale about its centre and translate in screen px. The stage itself
   // stays untransformed (just centred) so pointer→map math stays exact.
@@ -3982,6 +3985,10 @@ import {
     function frame(now) {
       const t = (now - waveT0) / 1000;
       if (!viewportVisible) { loopRunning = false; return; } // off-screen: suspended
+      // Behind an open field note: about fifteen frames a second. The wave
+      // clock is wall time, so the sea keeps its pace and only loses frames.
+      if (frameGapMs && now - lastFrameAt < frameGapMs) { animId = requestAnimationFrame(frame); return; }
+      lastFrameAt = now;
       loopFrames++;
       // Spring step for the interactive ripple field, over the water cells
       // themselves rather than the whole grid: a quarter of the extended grid
@@ -4270,10 +4277,12 @@ import {
     // the sea continues exactly where it left off (no jump on resume). Saves
     // CPU for the rest of the page.
     // The globe view (js/views.js) covers the stage; it counts as off-screen.
+    // So does the reader (js/reader.js), an opaque full-window overlay.
     let onScreen = true, flatShown = section.dataset.view !== "globe";
     let motionPaused = document.documentElement.dataset.motion === "paused";
+    let covered = document.body.classList.contains("is-reading");
     function setLive() {
-      const visible = onScreen && flatShown && !motionPaused;
+      const visible = onScreen && flatShown && !motionPaused && !covered;
       viewportVisible = visible;
       if (visible) {
         if (!frameRef) return;
@@ -4311,7 +4320,26 @@ import {
         setLive();
       }, { threshold: 0.02 }).observe(viewport);
     }
-    if (!flatShown || motionPaused) setLive();
+    if (typeof MutationObserver === "function") {
+      // The reader announces itself only as a class on <body>.
+      new MutationObserver(() => {
+        const now = document.body.classList.contains("is-reading");
+        if (now === covered) return;
+        covered = now;
+        setLive();
+      }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+      // The field note is a modal dialog over a blurred backdrop: the place's
+      // story stays on the water behind it, so the loop keeps running, but at
+      // a quarter of the cadence — every frame of the sea is a re-blur of the
+      // whole window.
+      const noteDialog = $("place-dialog");
+      if (noteDialog) {
+        const sync = () => { frameGapMs = noteDialog.open ? 62 : 0; };
+        new MutationObserver(sync).observe(noteDialog, { attributes: true, attributeFilter: ["open"] });
+        sync();
+      }
+    }
+    if (!flatShown || motionPaused || covered) setLive();
 
     // ---- Map controls: zoom in/out, reset (#16). The "Locate me" button is
     // owned by app.js (it runs geolocation); map.js only reacts to its events.

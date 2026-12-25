@@ -77,6 +77,12 @@
   outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
+/* Under the globe the flat stage keeps its layout box (js/map.js still
+   measures it) but is not painted, and its marker loops stop: four map-size
+   canvases and forty pulsing rings are not composited beneath an opaque view. */
+#text-atlas[data-view="globe"] .map-stage { visibility: hidden; }
+#text-atlas[data-view="globe"] .map-marker,
+#text-atlas[data-view="globe"] .map-marker-ring { animation: none; }
 /* Paused motion stills the CSS loops of both projections too. */
 :root[data-motion="paused"] .map-marker,
 :root[data-motion="paused"] .map-marker-ring,
