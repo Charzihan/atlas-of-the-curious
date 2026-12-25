@@ -462,6 +462,10 @@ function boot(win, doc) {
 
   function syncChrome() {
     const page = pages[current - 1];
+    // The ends of the book: the arrows say so but stay focusable, so the
+    // focus is not thrown off a button that has just run out of pages.
+    const ends = [[$("reader-prev"), current <= 1], [$("reader-next"), current >= pages.length]];
+    for (const [btn, off] of ends) if (btn) btn.setAttribute("aria-disabled", String(off));
     if (countEl) {
       countEl.textContent = pages.length
         ? "page " + current + " of " + pages.length

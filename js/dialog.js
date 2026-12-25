@@ -465,11 +465,15 @@ function boot(win, doc) {
     const place = placesById.get(currentId);
     if (!place || !note.input) return;
     const text = postcardText(place, note.input.value);
-    const label = note.postBtn.textContent;
-    note.postBtn.textContent = "Postcard copied ✓";
-    win.setTimeout(() => { note.postBtn.textContent = label; }, 1500);
+    // "Copied" only once the clipboard has taken it.
+    const copied = () => {
+      if (note.postBtn.textContent.indexOf("copied") !== -1) return;
+      const label = note.postBtn.textContent;
+      note.postBtn.textContent = "Postcard copied ✓";
+      win.setTimeout(() => { note.postBtn.textContent = label; }, 1500);
+    };
     if (win.navigator && win.navigator.clipboard && win.navigator.clipboard.writeText) {
-      win.navigator.clipboard.writeText(text).catch(() => {
+      win.navigator.clipboard.writeText(text).then(copied, () => {
         win.prompt("Copy this postcard:", text);
       });
     } else {

@@ -1598,6 +1598,10 @@ dialog::backdrop {
 .reader-btn:hover, .reader-btn:focus-visible {
   color: var(--gold); border-color: var(--gold); outline: none;
 }
+.reader-btn[aria-disabled="true"],
+.reader-btn[aria-disabled="true"]:hover { opacity: 0.4; cursor: default; color: var(--ink-dim); border-color: var(--line); }
+.surprise-btn:disabled,
+.surprise-btn:disabled:hover { opacity: 0.45; cursor: default; color: var(--ink-dim); border-color: var(--line); }
 .reader-bar .icon-btn { margin-left: 0; }
 
 .reader-stage {

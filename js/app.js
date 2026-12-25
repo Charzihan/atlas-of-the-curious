@@ -1255,6 +1255,11 @@
       ? "Showing " + places.length + " of " + DATA.places.length + " places."
       : "No results.";
     emptyEl.hidden = places.length !== 0;
+    // Nothing to open or to read when nothing matches.
+    ["surprise-btn", "read-book-btn"].forEach(function (id) {
+      var b = $(id);
+      if (b) b.disabled = places.length === 0;
+    });
     syncStateToUrl();
 
     // Tell the map which places are currently visible so its dots dim to match.
@@ -1526,7 +1531,9 @@
   }
   function sharePlace(id) {
     var btn = $("dialog-share");
-    var finish = function (full) {
+    // "Copied" is said once the clipboard has taken the link, never before:
+    // a refused write shows the link to copy by hand instead.
+    var copied = function () {
       var original = "Copy link";
       btn.textContent = "Link copied ✓";
       // The swap of a focused button's text is not announced; the dialog's
@@ -1537,8 +1544,10 @@
         btn.textContent = original;
         if (said) said.textContent = "";
       }, 1500);
+    };
+    var finish = function (full) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(full).catch(function () { prompt("Copy this link:", full); });
+        navigator.clipboard.writeText(full).then(copied, function () { prompt("Copy this link:", full); });
       } else {
         prompt("Copy this link:", full);
       }
