@@ -344,7 +344,7 @@
       fact: "Baltoro’s lower course was first surveyed by Henry Godwin-Austen in 1860–61; in 1892 Martin Conway’s expedition became the first to explore the glacier along its whole length.",
       coordinates: "35.736° N, 76.381° E",
       bestTime: "Jun–Sep, the trekking and climbing season",
-      nearestCity: "Skardu (≈ 100 km)"
+      nearestCity: "Skardu (≈ 85 km)"
     },
 
     // ---------- Sacred & Ancient ----------

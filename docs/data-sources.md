@@ -29,6 +29,7 @@ kilometres; only Höfn was re-checked against a published coordinate.
 |---|---|---|---|
 | Marble Caves | Puerto Natales (≈ 110 km) | Puerto Río Tranquilo (≈ 5 km) / Coyhaique (≈ 130 km) | boats leave from Puerto Río Tranquilo: https://chile.travel/en/attractions/general-carrera-lake-and-marble-caves/ ; straight line (the road from Coyhaique is 220–240 km) |
 | Cenotes of the Yucatán | Valladolid or Merida (≈ 20–100 km) | Tulum (≈ 35 km) / Valladolid (≈ 95 km) | straight line |
+| Baltoro Glacier | Skardu (≈ 100 km) | Skardu (≈ 85 km) | straight line from the moved pin (83 km); the old figure fitted the old pin |
 | Libyan desert glass | Sebha (≈ 250 km) | Kufra, Libya (≈ 260 km) | straight line; Sebha is 1,100 km away |
 | Danum Valley | Sandakan, Sabah (≈ 1 hour by boat) | Lahad Datu (≈ 80 km by road) | https://en.wikipedia.org/wiki/Danum_Valley_Conservation_Area |
 | Hoh Rainforest | Port Angeles, WA (≈ 40 km) | Forks (≈ 30 km) / Port Angeles (≈ 50 km) | straight line; https://www.nps.gov/olym/planyourvisit/visiting-the-hoh.htm |
