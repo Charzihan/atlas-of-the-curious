@@ -1648,6 +1648,10 @@ dialog::backdrop {
   line-height: var(--lh-native-name);
   letter-spacing: var(--ls-native-name);
   color: var(--ink-dim);
+  /* The line is as wide as the measure and keeps its own direction; a
+     right-to-left name still starts under the title, as in the dialog,
+     rather than alone at the far edge of the page. */
+  text-align: left;
 }
 .book-native[data-wb="keep-all"] { word-break: keep-all; }
 
