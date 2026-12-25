@@ -95,7 +95,7 @@
       symbol: "≈",
       tagline: "Nearly 2,000 limestone islands where the sea learned to float stone.",
       story: "Legend says a mother dragon descended to fight a sea monster and spat out strings of jewels that became these islands. Geology agrees with the outline: karst towers of ancient limestone, eroded into spires, arches, and caves, drowned when sea levels rose. You can kayak through hanging caves that are hundreds of metres deep and climb to the top of a tower for a view over an ocean of stone.",
-      fact: "Ha Long Bay has been a UNESCO World Heritage Site since 1994. Around 1,600 people still live in floating fishing villages on the bay.",
+      fact: "Ha Long Bay has been a UNESCO World Heritage Site since 1994. About 1,600 people lived in its floating fishing villages until 2014, when more than 300 households were resettled ashore.",
       coordinates: "20.910° N, 107.183° E",
       bestTime: "Oct–Dec and Apr, for calm seas and less haze",
       nearestCity: "Hanoi (≈ 170 km)"
