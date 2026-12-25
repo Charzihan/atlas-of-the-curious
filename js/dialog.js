@@ -42,7 +42,7 @@ import {
   materializeRichInlineLineRange
 } from "../vendor/pretext/rich-inline.js";
 import { prepareParagraph, breakLines, riverReport } from "./justify.js";
-import { readNote, writeNote, clearNote, postcardText } from "./notebook.js";
+import { readNote, writeNote, clearNote, postcardText, NOTE_MAX } from "./notebook.js";
 
 /* ------------------------------------------------------------------ *
  * Tuning                                                              *
@@ -348,6 +348,9 @@ function boot(win, doc) {
     input.className = "notebook-input";
     input.id = "notebook-input";
     input.setAttribute("rows", String(NOTE_MIN_LINES));
+    // The box holds no more than storage keeps (js/notebook.js), so what is
+    // shown under "Saved" is what a reload brings back.
+    input.maxLength = NOTE_MAX;
     input.setAttribute("spellcheck", "false");
     input.setAttribute("placeholder", "What would you write in the margin?");
 
@@ -429,7 +432,14 @@ function boot(win, doc) {
     const id = currentId;
     note.saveTimer = win.setTimeout(() => {
       note.saveTimer = null;
-      showSaved(writeNote(win, id, note.input.value));
+      const ok = writeNote(win, id, note.input.value);
+      showSaved(ok);
+      // A note that could not be kept (private mode, a full or blocked
+      // store) says so, and stays said while the text is on screen.
+      if (!ok && note.state && note.input.value) {
+        note.state.textContent = "Not saved: this browser is not storing notes";
+        note.state.classList.add("is-on");
+      }
     }, NOTE_SAVE_MS);
   }
 
