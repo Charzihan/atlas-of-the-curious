@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 // dirForLang is the same helper the page itself uses for a name whose script
 // has no strong RTL run to read levels from.
 import { dirForLang } from "../js/text.js";
-import { root, site, abs, esc, head, foot } from "./page-shell.mjs";
+import { root, site, abs, esc, head, back, foot } from "./page-shell.mjs";
 import { creditsPage } from "./build-credits.mjs";
 
 function load() {
@@ -54,14 +54,48 @@ export function describe(p) {
   return full.slice(0, 155).replace(/\s+\S*$/, "").replace(/[,;:—–-]+$/, "") + "…";
 }
 
+// The same parser as the atlas page (js/app.js parseCoords): "19.917° S,
+// 67.846° W" as signed decimal degrees.
+export function coordinates(p) {
+  const m = /(-?\d+(?:\.\d+)?)\s*°?\s*([NSns])[\s,]+(-?\d+(?:\.\d+)?)\s*°?\s*([EWew])/.exec(p.coordinates || "");
+  if (!m) throw new Error(`build-place-pages: cannot read the coordinates of ${p.id}`);
+  return { latitude: m[1] * (m[2].toUpperCase() === "S" ? -1 : 1), longitude: m[3] * (m[4].toUpperCase() === "W" ? -1 : 1) };
+}
+
+// schema.org data for a place page: the place itself and where the page sits.
+function structured(p) {
+  const url = abs(`places/${p.id}/`);
+  const crumb = (position, name, item) => ({ "@type": "ListItem", position, name, item });
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TouristAttraction",
+        "@id": `${url}#place`,
+        name: p.name,
+        ...(p.nativeName && p.nativeName !== p.name ? { alternateName: p.nativeName } : {}),
+        description: p.tagline,
+        url,
+        geo: { "@type": "GeoCoordinates", ...coordinates(p) },
+        containedInPlace: { "@type": "Country", name: p.country },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [crumb(1, site.name, abs()), crumb(2, "Places", abs("places/")), crumb(3, p.name, url)],
+      },
+    ],
+  };
+}
+
 function pageFor(p, cat, prev, next, count) {
   const title = `${p.name}, ${p.country} — ${site.name}`;
   return `<!DOCTYPE html>
 <html lang="en">
-${head({ title, description: describe(p), path: `places/${p.id}/`, type: "article", script: "js/place.js" })}
+${head({ title, description: describe(p), path: `places/${p.id}/`, type: "article", script: "js/place.js", data: structured(p) })}
 <body>
   <div class="wrap">
-    <a class="back" href="../../">&#8592; Back to the atlas</a>
+    ${back(`places/${p.id}/`)}
+    <main>
     <p class="kicker">Hand-curated field note</p>
     <div class="head">
       <span class="symbol" data-category="${esc(p.category)}" aria-hidden="true">${esc(p.symbol)}</span>
@@ -92,6 +126,7 @@ ${head({ title, description: describe(p), path: `places/${p.id}/`, type: "articl
       <a href="../">All ${count} places</a>
       <a href="../${esc(next.id)}/">${esc(next.name)} <span aria-hidden="true">&#8594;</span></a>
     </nav>
+    </main>
     ${foot(`places/${p.id}/`)}
   </div>
 </body>
@@ -122,10 +157,12 @@ ${head({ title: `All ${count} places — ${site.name}`, path: "places/", script:
     description: `The ${count} places of ${site.name} as plain pages, by category: each with its story, field note, best time to visit and coordinates.` })}
 <body>
   <div class="wrap">
-    <a class="back" href="../">&#8592; Back to the atlas</a>
+    ${back("places/")}
+    <main>
     <p class="kicker">The index</p>
     <h1>All ${count} places</h1>
     <p class="tagline">Every field note as a plain page, for reading, linking and printing.</p>${sections}
+    </main>
     ${foot("places/")}
   </div>
 </body>
@@ -152,6 +189,7 @@ function lostPage(data) {
 ${head({ title: `Off the map — ${site.name}`, description: "Nothing is charted at this address.", anywhere: true })}
 <body>
   <div class="wrap">
+    <main>
     <p class="kicker">404 &middot; Not found</p>
     <h1>Off the map</h1>
     <p class="tagline">Nothing is charted at this address. It may be mistyped, or the page may have moved.</p>
@@ -159,6 +197,7 @@ ${head({ title: `Off the map — ${site.name}`, description: "Nothing is charted
       <a class="btn" href="./">Open the atlas</a>
       <a class="btn" href="places/">All ${data.places.length} places</a>
     </div>
+    </main>
     ${foot()}
   </div>
 </body>

@@ -154,3 +154,37 @@ test('the social preview image is the size the meta tags declare and light enoug
   assert.deepEqual(pngSize(bytes), [1200, 630]);
   assert.ok(bytes.length < 300_000, `${bytes.length} bytes`);
 });
+
+test('generated pages have one banner, one main and one contentinfo, and nothing outside them', () => {
+  for (const [file, html] of generated) {
+    if (!file.endsWith('.html')) continue;
+    const body = html.slice(html.indexOf('<body>'));
+    for (const tag of ['main', 'footer']) assert.equal(body.split(`<${tag}`).length - 1, 1, `${file}: ${tag}`);
+    assert.equal(body.split('<header>').length - 1, file === '404.html' ? 0 : 1, file);
+    const outside = body.replace(/<header>[\s\S]*?<\/header>|<main>[\s\S]*<\/main>|<footer[\s\S]*<\/footer>/g, '').replace(/<[^>]+>/g, '').trim();
+    assert.equal(outside, '', file);
+  }
+});
+
+test('place pages carry structured data that parses, matches the page and cannot close its own element', async () => {
+  const { coordinates } = await import('../../scripts/build-place-pages.mjs');
+  assert.deepEqual(coordinates({ coordinates: '34.061° N, -4.979° E' }), { latitude: 34.061, longitude: -4.979 });
+  assert.deepEqual(coordinates({ coordinates: '19.917° S, 67.846° W' }), { latitude: -19.917, longitude: -67.846 });
+  let count = 0;
+  for (const [file, html] of generated) {
+    const id = file.match(/^places\/([^/]+)\/index\.html$/)?.[1];
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.equal(blocks.length, id ? 1 : 0, file);
+    if (!id) continue;
+    count++;
+    assert.ok(!blocks[0][1].includes('<'), file);
+    const [place, crumbs] = JSON.parse(blocks[0][1])['@graph'];
+    assert.equal(place.url, `${site.url}places/${id}/`);
+    assert.ok(html.includes(`<h1>${place.name.replace(/&/g, '&amp;').replace(/'/g, '&#39;')}</h1>`), file);
+    assert.ok(Math.abs(place.geo.latitude) <= 90 && Math.abs(place.geo.longitude) <= 180);
+    assert.deepEqual(crumbs.itemListElement.map(item => item.item), [site.url, `${site.url}places/`, place.url]);
+  }
+  assert.equal(count, 40);
+  // Still no executable inline script anywhere.
+  for (const [file, html] of generated) assert.doesNotMatch(html, /<script(?![^>]*\b(?:src=|type="application\/ld\+json"))/, file);
+});

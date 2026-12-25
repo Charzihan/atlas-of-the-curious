@@ -11,7 +11,7 @@
    generated pages. */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { root, site, esc, head, foot } from "./page-shell.mjs";
+import { root, site, esc, head, back, foot } from "./page-shell.mjs";
 
 // Inline Markdown as the README uses it: [text](url) links, nothing else.
 function inline(text) {
@@ -44,7 +44,8 @@ ${head({ title: `Credits and licences — ${site.name}`, path: "credits/",
     description: `Where the geography of ${site.name} comes from, and the notices its sources ask for: Natural Earth, Terrain Tiles, the Copernicus DEM and the pretext library.` })}
 <body>
   <div class="wrap">
-    <a class="back" href="../">&#8592; Back to the atlas</a>
+    ${back("credits/")}
+    <main>
     <p class="kicker">Sources</p>
     <h1>Credits and licences</h1>
     <p class="tagline">Both maps are drawn from open geographic data, and every line of text is measured by one open-source library. These are their notices.</p>
@@ -66,6 +67,7 @@ ${head({ title: `Credits and licences — ${site.name}`, path: "credits/",
       <h2 id="credit-site">This site</h2>
       <p>${esc(site.name)} is a static site: plain HTML, CSS and JavaScript modules, with no framework, no trackers and no requests to anyone else. <a href="${esc(site.repository)}">Source on GitHub</a>.</p>
     </section>
+    </main>
     ${foot("credits/")}
   </div>
 </body>
