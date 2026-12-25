@@ -278,7 +278,7 @@
       fact: "Baobabs store up to 120,000 litres of water in their trunks — enough to survive years of drought, and enough to water a village.",
       coordinates: "20.250° S, 44.419° E",
       bestTime: "May–Oct (dry season), for the clearest light and sunsets",
-      nearestCity: "Morondava (≈ 15 km)"
+      nearestCity: "Morondava (≈ 15 km by road)"
     },
 
     // ---------- Glaciers & Ice ----------

@@ -34,7 +34,7 @@ kilometres; only Höfn was re-checked against a published coordinate.
 | Danum Valley | Sandakan, Sabah (≈ 1 hour by boat) | Lahad Datu (≈ 80 km by road) | https://en.wikipedia.org/wiki/Danum_Valley_Conservation_Area |
 | Hoh Rainforest | Port Angeles, WA (≈ 40 km) | Forks (≈ 30 km) / Port Angeles (≈ 50 km) | straight line; https://www.nps.gov/olym/planyourvisit/visiting-the-hoh.htm |
 | Yasuní | Puyo or Quito (≈ 200–350 km) | Coca (≈ 140 km) / Quito (≈ 300 km) | straight line; Coca is the gateway: https://storyteller.travel/yasuni-national-park/ |
-| Avenue of the Baobabs | Morondava (≈ 35 km) | Morondava (≈ 15 km) | 15–20 km by road: https://wondermondo.com/avenue-of-the-baobabs |
+| Avenue of the Baobabs | Morondava (≈ 35 km) | Morondava (≈ 15 km by road) | 15–20 km by road (11 km in a straight line): https://wondermondo.com/avenue-of-the-baobabs |
 | Perito Moreno | El Calafate (≈ 100 km) | El Calafate (≈ 65 km) | straight line |
 | Jökulsárlón | Vík (≈ 50 km) / Reykjavík (≈ 250 km) | Höfn (≈ 55 km) / Reykjavík (≈ 280 km) | straight line; Höfn at https://www.geodatos.net/en/coordinates/iceland/hofn |
 | Vatnajökull ice caves | Vík (≈ 50 km) | Höfn (≈ 85 km) | straight line |

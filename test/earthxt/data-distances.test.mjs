@@ -9,6 +9,7 @@ import { runInNewContext } from 'node:vm';
    being re-derived. Town positions are gazetteer values, good to a few km. */
 const TOWNS = {
   Skardu: [35.297, 75.633],
+  Morondava: [-20.285, 44.317],
 };
 
 const win = {};
