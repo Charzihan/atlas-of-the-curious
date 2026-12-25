@@ -341,8 +341,32 @@ try {
     assert.equal((await scene()).card, false, 'a tap elsewhere on the stage puts the card away');
     await context.close();
   }
+  // A window resized under a field note, with the globe scrolled away: the
+  // resize clears the canvas and can bring the stage back into view while
+  // the note still holds the frame loop. The globe is drawn all the same.
+  {
+    const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(`${server.origin}/#/globe`);
+    await page.waitForFunction(() => window.EARTHXT_DEBUG?.snapshot().visibleGlyphs > 500);
+    await page.evaluate(() => scrollTo(0, document.getElementById('globe-stage').getBoundingClientRect().bottom + scrollY + 10));
+    await page.waitForTimeout(400);
+    assert.ok(await page.evaluate(() => document.getElementById('globe-stage').getBoundingClientRect().bottom < 0), 'the globe is scrolled out of view');
+    await page.locator('#daily-card').click();
+    await page.waitForFunction(() => document.getElementById('place-dialog').open);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(1200);
+    const resized = await page.evaluate(() => {
+      const canvas = document.getElementById('globe'), stage = document.getElementById('globe-stage').getBoundingClientRect();
+      return { open: document.getElementById('place-dialog').open, seen: stage.bottom > 40 && stage.top < innerHeight,
+        ink: canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(value => value) };
+    });
+    assert.deepEqual(resized, { open: true, seen: true, ink: true }, 'a globe brought into view by a resize under a field note is drawn');
+    await context.close();
+  }
   assert.deepEqual(errors, []);
-  console.log('PASS: a touch tap on a low ring, desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, a steady canvas name, dialog and marker links, place card clear of its ring, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
+  console.log('PASS: a touch tap on a low ring, a resize under a field note, desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, a steady canvas name, dialog and marker links, place card clear of its ring, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
 } catch (error) {
   console.error(`Globe navigation smoke failed: ${error.message}`);
   process.exitCode = 1;

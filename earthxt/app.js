@@ -43,7 +43,7 @@ let embeddedMode = false;
 // A globe nobody can see draws nothing: its tab is hidden, the atlas shows
 // the flat map, the stage is scrolled away, or the field guide or a field
 // note lies over the page. Being seen again resumes with one fresh frame.
-let onScreen = true, covered = false, measureExclusions = null;
+let onScreen = true, covered = false, blankUnderNote = false, measureExclusions = null;
 // `ready` once the geography is in and the first frame may be drawn.
 let ready = false, wasSeen = false;
 const unseen = () => !ready || document.hidden || !active || !onScreen || covered;
@@ -360,7 +360,13 @@ function setupControls() {
   document.addEventListener('visibilitychange', seenChanged);
   // Scrolled out of view (the atlas's cards lie below the globe).
   if (typeof IntersectionObserver === 'function') {
-    new IntersectionObserver(entries => { onScreen = entries[entries.length - 1].isIntersecting; seenChanged(); }, { threshold: 0.02 }).observe($('globe-stage'));
+    new IntersectionObserver(entries => {
+      onScreen = entries[entries.length - 1].isIntersecting;
+      seenChanged();
+      // A resize under a field note can bring a globe that was scrolled away
+      // into view, its canvas cleared and the loop still paused by the note.
+      if (onScreen && blankUnderNote) paintUnderNote();
+    }, { threshold: 0.02 }).observe($('globe-stage'));
   }
   // Under the atlas's field guide (an opaque full-page reader, js/reader.js)
   // or its field-note dialog (js/dialog.js). Neither announces itself, so
@@ -373,6 +379,14 @@ function setupControls() {
     if (note) watch.observe(note, { attributes: true, attributeFilter: ['open'] });
     cover();
   }
+}
+/** One frame for a globe whose canvas a resize cleared while a field note
+ * holds the loop still. Off screen it waits until the stage is seen again. */
+function paintUnderNote() {
+  if (!ready || !active || document.hidden || !$('place-dialog')?.open) { blankUnderNote = false; return; }
+  if (!onScreen) return;
+  blankUnderNote = false;
+  paint(performance.now());
 }
 function seenChanged() {
   const seen = !unseen();
@@ -571,7 +585,8 @@ async function main({ embedded = false } = {}) {
     // Resizing clears the canvas, and a field note pauses the loop without
     // hiding the globe (it is a translucent sheet over part of the page):
     // repaint once here, or the rings would float over empty ground.
-    if (ready && active && onScreen && !document.hidden && $('place-dialog')?.open) paint(performance.now());
+    blankUnderNote = true;
+    paintUnderNote();
   };
   const observer = new ResizeObserver(entries => {
     const { width, height } = entries[0].contentRect;
