@@ -4528,6 +4528,16 @@ import {
       if (flatShown) queueVeil();
       setLive();
     });
+    /* A panel that comes or goes over the map — the gesture hint and the
+       notices it carries (js/gesture-hint.js), the filter chip (js/views.js) —
+       covers or uncovers names without the map moving, and neither module
+       says so. Their `hidden` attribute does. */
+    if (typeof MutationObserver === "function") {
+      const panels = new MutationObserver(queueVeil);
+      for (const el of viewport.children) {
+        if (el !== stage) panels.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+      }
+    }
     // The page's "Pause motion" (js/views.js) holds the sea and clouds still.
     window.addEventListener("atlas:motion", (e) => { motionPaused = !!e.detail; setLive(); });
     if (typeof IntersectionObserver === "function") {
