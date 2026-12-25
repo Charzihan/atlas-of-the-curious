@@ -523,6 +523,33 @@ await check("without JavaScript the header is solid and the notice sits below it
   return context;
 });
 
+for (const width of [390, 320]) {
+  await check(`at ${width}px every line of a row in the places index starts at one edge, right of its glyph`, async (expect) => {
+    const context = await browser.newContext({ viewport: { width, height: 844 }, serviceWorkers: "block" });
+    const page = await context.newPage();
+    await page.goto(server.origin + "/places/", { waitUntil: "load" });
+    const rows = await page.evaluate(() => [...document.querySelectorAll(".index li")].map((row) => {
+      const lefts = (selector) => [...row.querySelector(selector).getClientRects()].map((box) => box.left);
+      // The glyph, then where each line of text begins: the name after its
+      // glyph and on any further line, a country that wrapped below the name
+      // (one still beside the name starts mid-line), and the tagline.
+      const mark = row.querySelector(".mark").getBoundingClientRect(), name = row.querySelector("a").getClientRects();
+      const where = row.querySelector(".where").getBoundingClientRect();
+      const starts = lefts("a").slice(1).concat(lefts(".line"));
+      if (where.top >= name[name.length - 1].bottom - 2) starts.push(where.left);
+      return { name: row.querySelector("a").textContent.trim(), glyph: mark.right, starts, wrapped: starts.length > 1 };
+    }));
+    expect(rows.length >= 40, `the index lists ${rows.length} places`);
+    expect(rows.some((row) => row.wrapped), "no row wraps at this width: the check measures nothing");
+    for (const row of rows) {
+      const edge = row.starts[row.starts.length - 1];
+      expect(edge >= row.glyph && row.starts.every((left) => Math.abs(left - edge) <= TOL),
+        `${row.name}: lines start at ${row.starts.map(Math.round).join(", ")}px beside a glyph ending at ${Math.round(row.glyph)}px`);
+    }
+    return context;
+  });
+}
+
 await server.stop();
 await browser.close();
 
