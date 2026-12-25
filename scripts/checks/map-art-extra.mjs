@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
-import { cpuMeter, cheapest, fmtCpu, timingCheck, checkFrameCpu } from '../browser-harness.mjs';
+import { cpuMeter, cheapest, fmtCpu, timingCheck, checkFrameCpu, screenshotPath } from '../browser-harness.mjs';
 
 export async function runMapArtExtraChecks(browser, origin) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -117,13 +116,14 @@ export async function runMapArtExtraChecks(browser, origin) {
       timingCheck(serifCpu[key] <= idleCpu[key] * 1.25 + 0.5, `serif ${key} ${serifCpu[key].toFixed(2)}ms per frame exceeds 1.25x monospace idle ${idleCpu[key].toFixed(2)}ms`);
     }
     checkFrameCpu('serif idle frame', serifCpu);
-    await mkdir('docs/screenshots', { recursive: true });
-    await page.screenshot({ path: 'docs/screenshots/phase8-serif.png' });
+    // Pictures go to test-results/screenshots/ unless ATLAS_UPDATE_SCREENSHOTS=1
+    // asks for the committed copies in docs/screenshots/ to be refreshed.
+    await page.screenshot({ path: screenshotPath('phase8-serif.png') });
     // The same serif atlas close up, where the glyphs are legible as type.
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(2.5));
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.settle());
     await page.waitForTimeout(300);
-    await page.screenshot({ path: 'docs/screenshots/phase8-serif-zoom.png' });
+    await page.screenshot({ path: screenshotPath('phase8-serif-zoom.png') });
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(1));
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.settle());
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.stopIdle());
@@ -132,7 +132,7 @@ export async function runMapArtExtraChecks(browser, origin) {
       const shaped = await (await page.waitForFunction(id => { const d = window.ATLAS_MAP_ART.debug(); return d.result?.id === id ? d.result : false; }, shot[0])).jsonValue();
       assert.equal(shaped.mode, 'country', shot[0] + ' did not fill its country');
       await page.waitForTimeout(400);
-      await page.screenshot({ path: 'docs/screenshots/' + shot[1] + '.png' });
+      await page.screenshot({ path: screenshotPath(shot[1] + '.png') });
     }
     await page.evaluate(() => window.ATLAS_MAP_ART.route({ lat: -35, lon: -130 }, 'shibuya-crossing'));
     await page.waitForFunction(() => window.ATLAS_MAP_ART.debug().result?.mode === 'route');
@@ -194,7 +194,7 @@ export async function runMapArtExtraChecks(browser, origin) {
       assert.equal(await p.evaluate(() => window.ATLAS_MAP_DEBUG.startIdle()), false);
       assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal overflow');
       if (options.viewport.width === 390) await p.waitForTimeout(200);
-      if (options.viewport.width === 390) await p.screenshot({ path: 'docs/screenshots/phase7-phone.png' });
+      if (options.viewport.width === 390) await p.screenshot({ path: screenshotPath('phase7-phone.png') });
       console.log(`map art ${options.reducedMotion || 'phone'}: complete story as a ${out.result.mode}, serif toggle, no idle, no horizontal overflow OK`);
     } finally { await c.close(); }
   }

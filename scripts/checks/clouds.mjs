@@ -20,11 +20,12 @@
    scripts/checks/sea.mjs and scripts/checks/map-art-extra.mjs; both run in
    `pnpm smoke` alongside this file.
 
-   Side effect: this half rewrites docs/screenshots/clouds-1280.png and
-   clouds-zoom.png, which are tracked. */
+   This half takes two screenshots, clouds-1280.png and clouds-zoom.png. They
+   go to test-results/screenshots/; ATLAS_UPDATE_SCREENSHOTS=1 refreshes the
+   committed copies in docs/screenshots/ instead (screenshotPath in
+   ../browser-harness.mjs). */
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
-import { cpuMeter, cheapest, fmtCpu, timingCheck, checkFrameCpu } from '../browser-harness.mjs';
+import { cpuMeter, cheapest, fmtCpu, timingCheck, checkFrameCpu, screenshotPath } from '../browser-harness.mjs';
 import {
   generateCloud, generateCloudSet, makeRng, mixSeed,
   CLOUD_BOUNDS, CLOUD_GLYPHS, CLOUD_TEMPLATES, CELL_INTERIOR, CELL_OUTLINE
@@ -281,8 +282,7 @@ export async function runCloudChecks(browser, origin, fail) {
     await page.waitForTimeout(200);
 
     // Screenshots: the sky at 1280x800, and one cloud close up at zoom 2.5.
-    await mkdir('docs/screenshots', { recursive: true });
-    await page.screenshot({ path: 'docs/screenshots/clouds-1280.png' });
+    await page.screenshot({ path: screenshotPath('clouds-1280.png') });
     // Park a cloud in the middle of the map before zooming, so the close-up is
     // of a cloud and not of whatever the viewport centre happened to hold.
     await page.evaluate(() => {
@@ -295,7 +295,7 @@ export async function runCloudChecks(browser, origin, fail) {
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(2.5));
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.settle());
     await page.waitForTimeout(400);
-    await page.screenshot({ path: 'docs/screenshots/clouds-zoom.png' });
+    await page.screenshot({ path: screenshotPath('clouds-zoom.png') });
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(1));
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.settle());
 

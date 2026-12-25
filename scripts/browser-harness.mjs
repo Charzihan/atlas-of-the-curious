@@ -7,7 +7,9 @@
 
    Nothing here ships with the site — it is development tooling only. */
 import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { createServer } from "node:net";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -81,6 +83,22 @@ export async function launchChromium(options = {}) {
     const first = String(err.message).split("\n")[0].trim();
     return { browser: null, reason: `chromium could not be launched (${first})` };
   }
+}
+
+/* Where a check writes a screenshot.
+
+   Several checks take pictures as they go (the sky, the serif atlas, a story
+   set into a country). The committed copies under docs/screenshots/ are
+   documentation, and a test run used to overwrite them every time, leaving
+   the working tree dirty with pixel-noise diffs. A run now writes to the
+   git-ignored test-results/screenshots/; set ATLAS_UPDATE_SCREENSHOTS=1 to
+   refresh the committed pictures on purpose. Paths are resolved from the
+   repository root, not from the directory the command was run in. */
+export const UPDATING_SCREENSHOTS = /^(1|true|yes)$/i.test(process.env.ATLAS_UPDATE_SCREENSHOTS || "");
+export function screenshotPath(name) {
+  const dir = path.join(root, UPDATING_SCREENSHOTS ? "docs/screenshots" : "test-results/screenshots");
+  mkdirSync(dir, { recursive: true });
+  return path.join(dir, name);
 }
 
 export const INSTALL_HINT =

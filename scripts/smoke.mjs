@@ -99,11 +99,12 @@
    stops judging them; the default enforces them. The functional and
    count-based checks are enforced in every mode.
 
-   Side effects: scripts/checks/clouds.mjs and scripts/checks/map-art-extra.mjs
-   rewrite tracked screenshots under docs/screenshots/. Put them back with
-   `git checkout -- docs/screenshots` unless the picture is what you changed.
+   Screenshots: scripts/checks/clouds.mjs and scripts/checks/map-art-extra.mjs
+   take pictures as they go. They are written to test-results/screenshots/
+   (git-ignored); ATLAS_UPDATE_SCREENSHOTS=1 refreshes the committed copies in
+   docs/screenshots/ instead.
 
-   Run: pnpm smoke  (or: node scripts/smoke.mjs); about ten minutes. */
+   Run: pnpm smoke  (or: node scripts/smoke.mjs); about twelve minutes. */
 import {
   startServer, launchChromium, INSTALL_HINT,
   timingCheck, describeTimingMode, timingMissCount, TIMING_MODE,
@@ -112,6 +113,7 @@ import {
 import { runSeaChecks, reportSeaChecks } from "./checks/sea.mjs";
 import { runOceanChecks } from "./checks/ocean.mjs";
 import { runMapArtChecks } from "./checks/map-art.mjs";
+import { runMapArtExtraChecks } from "./checks/map-art-extra.mjs";
 import { runReaderChecks } from "./checks/reader.mjs";
 import { runCloudChecks } from "./checks/clouds.mjs";
 import { readFileSync } from "node:fs";
@@ -1794,35 +1796,56 @@ async function main() {
   let failed = false;
   const fail = (msg) => { console.error(`  error: ${msg}`); failed = true; };
   console.log(describeTimingMode());
+  /* Each group of checks runs on its own. Several of them are built on
+     node:assert and throw at the first broken claim; one catch around the
+     whole run used to mean that the first failure in the map-art checks
+     silently skipped the clouds and the ocean. A group that throws is
+     reported, the run fails, and the next group still runs. */
+  const group = async (name, run) => {
+    try {
+      await run();
+    } catch (err) {
+      console.error(`\nerror in ${name}: ${err && err.stack ? err.stack : err}`);
+      failed = true;
+    }
+  };
   try {
     server = await startServer();
     for (const viewport of VIEWPORTS) {
-      const res = await visit(browser, server.origin, viewport);
-      // The frame timing: the same zoom in two fresh visits, with the labels
-      // on and with them off.
-      if (res.map) {
-        res.perfOn = await visit(browser, server.origin, viewport, { perfOnly: true });
-        res.base = await visit(browser, server.origin, viewport, {
-          query: "?noflags=labels,oceanLabels", perfOnly: true
-        });
-      }
-      reportViewport(`${viewport.name} ${viewport.width}x${viewport.height}`, res, viewport, fail);
+      await group(`${viewport.name} ${viewport.width}x${viewport.height}`, async () => {
+        const res = await visit(browser, server.origin, viewport);
+        // The frame timing: the same zoom in two fresh visits, with the
+        // labels on and with them off.
+        if (res.map) {
+          res.perfOn = await visit(browser, server.origin, viewport, { perfOnly: true });
+          res.base = await visit(browser, server.origin, viewport, {
+            query: "?noflags=labels,oceanLabels", perfOnly: true
+          });
+        }
+        reportViewport(`${viewport.name} ${viewport.width}x${viewport.height}`, res, viewport, fail);
+      });
     }
 
     /* ---- Phase 3: the editorial dialog ------------------------------- */
     for (const viewport of DIALOG_VIEWPORTS) {
-      const res = await visitDialog(browser, server.origin, viewport);
-      reportDialog(`dialog ${viewport.width}x${viewport.height}`, res, viewport, fail, PLACE_COUNT);
+      await group(`dialog ${viewport.width}x${viewport.height}`, async () => {
+        const res = await visitDialog(browser, server.origin, viewport);
+        reportDialog(`dialog ${viewport.width}x${viewport.height}`, res, viewport, fail, PLACE_COUNT);
+      });
     }
 
     /* ---- Phase 6: ways to read --------------------------------------- */
-    await runReaderChecks(browser, server.origin, fail);
-    reportSeaChecks(await runSeaChecks(browser, server.origin), fail);
-    await runMapArtChecks(browser, server.origin);
-    await runCloudChecks(browser, server.origin, fail);
+    await group("reader", () => runReaderChecks(browser, server.origin, fail));
+    await group("sea", async () => reportSeaChecks(await runSeaChecks(browser, server.origin), fail));
+    await group("map art", () => runMapArtChecks(browser, server.origin));
+    // The serif frame budget, geolocation, the offline reload through the
+    // service worker and the flag-off sweeps. Until now only
+    // scripts/checks/run-map-art.mjs reached these, and no command ran that.
+    await group("map art, continued", () => runMapArtExtraChecks(browser, server.origin));
+    await group("clouds", () => runCloudChecks(browser, server.origin, fail));
 
     /* ---- The open ocean ---------------------------------------------- */
-    await runOceanChecks(browser, server.origin, fail);
+    await group("ocean", () => runOceanChecks(browser, server.origin, fail));
   } catch (err) {
     console.error(`\nerror: ${err.stack || err.message}`);
     failed = true;
