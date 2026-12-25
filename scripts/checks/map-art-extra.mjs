@@ -96,14 +96,16 @@ export async function runMapArtExtraChecks(browser, origin) {
     assert(sentenceCount > 0, 'no sentences adrift');
     for (const [name, sample] of [['idle', idle], ['serif', serif]]) {
       assert(sample.idleOn.every(Boolean), `${name} sample ended idle mode`);
-      // Both samples start on a full sea. One sentence finishing its drift
-      // inside the three seconds a sample takes is the sea working, not the
-      // workload changing; two would mean the two timings are no longer
-      // comparable, which is the whole point of the assertion.
-      // It is a statement about the sample, not about the page, and on a busy
-      // machine a throttled sample lasts long enough for two to finish: it is
-      // judged with the timing budgets it exists to protect.
-      timingCheck(sample.sentences.every(n => n >= sentenceCount - 1), `${name} workload changed: ${counts(sample)} sentences, expected ${sentenceCount}`);
+      // Both samples start on a full sea, and the sentence counts are printed
+      // above. They used to be asserted too ("at most one sentence may finish
+      // its drift during a sample"), because the two throttled interval
+      // timings were compared with each other and had to be of the same
+      // workload. Those intervals are no longer judged — the budgets read the
+      // CPU samples taken on the timing page — and a throttled sample lasts
+      // six seconds or more, long enough for two sentences to reach the far
+      // coast on an ordinary run, so the assertion had become a coin toss
+      // guarding nothing. What these samples still prove is below: idle mode
+      // stayed on, and no layout ran on the main thread.
     }
     assert.equal(serif.layouts, 0, 'serif fluid performed main-thread layout');
     assert.equal(idle.layouts, 0, 'idle mode performed main-thread layout');
