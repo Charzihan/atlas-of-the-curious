@@ -82,6 +82,20 @@ test('loadGeography falls back to the raw world.bin', async () => {
     assert.deepEqual(requests, ['world.json', 'world.bin.pack', 'world.bin'], reason);
     sameWorld(loaded);
   }
+  // A raw file that does not match the metadata either (a mixed deploy) is
+  // fetched once, not again in the hope of a different answer.
+  const short = raw.subarray(0, 1000);
+  for (const [reason, files] of [['no pack', { 'world.bin.pack': null, 'world.bin': short }], ['stale pack', { 'world.bin.pack': stale, 'world.bin': short }]]) {
+    const requests = [], fetch = globalThis.fetch;
+    globalThis.fetch = async url => {
+      const name = String(url).split('/').pop();
+      requests.push(name);
+      return files[name] === null ? new Response('', { status: 404 }) : new Response(files[name] ?? await readFile(new URL(String(url))));
+    };
+    try { await assert.rejects(loadGeography(), /incomplete or incompatible/, reason); }
+    finally { globalThis.fetch = fetch; }
+    assert.deepEqual(requests, ['world.json', 'world.bin.pack', 'world.bin'], reason);
+  }
   // With neither file the load fails, and the globe turns to its synthetic Earth.
   await assert.rejects(load({ files: { 'world.bin.pack': null, 'world.bin': null } }), /Could not load the local geography/);
   await assert.rejects(load({ files: { 'world.json': null } }), /Could not load the local geography/);

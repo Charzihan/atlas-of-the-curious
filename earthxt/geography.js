@@ -122,12 +122,14 @@ export async function loadGeography() {
     return head[0] === 0x1f && head[1] === 0x8b ? inflate(buffer) : buffer;
   };
   const canInflate = typeof DecompressionStream === 'function';
+  // Remember which file answered: only a pack is worth a second opinion.
+  let fromPack = canInflate;
   const [text, first] = await Promise.all([
     get(new URL('./data/world.json', import.meta.url)).then(response => response.text()),
-    canInflate ? packed().catch(raw) : raw(),
+    canInflate ? packed().catch(() => { fromPack = false; return raw(); }) : raw(),
   ]);
   const metadata = JSON.parse(text);
   // A pack left behind by an older build must not replace the canonical file.
-  const buffer = canInflate && rawURL && first.byteLength !== metadata.bytes ? await raw() : first;
+  const buffer = fromPack && rawURL && first.byteLength !== metadata.bytes ? await raw() : first;
   return new Geography(metadata, buffer, new TextEncoder().encode(text).byteLength);
 }
