@@ -328,6 +328,21 @@ body {
   margin: 0 0 10px;
 }
 
+/* The category's name, top right on the symbol's row in the accent colour:
+   out of the flow, so the card's measured rows are untouched. */
+.card-cat {
+  position: absolute; top: 26px; right: 18px;
+  max-width: calc(100% - 84px);
+  margin: 0;
+  font: var(--font-card-loc);
+  line-height: 1.2;
+  letter-spacing: var(--ls-card-loc);
+  text-transform: uppercase;
+  text-align: right;
+  color: var(--card-accent);
+  pointer-events: none;
+}
+
 .card-tag {
   color: var(--ink-dim);
   font: var(--font-card-tagline);
@@ -412,6 +427,16 @@ body {
   padding: 60px 0 80px; font-size: 1.05rem;
 }
 
+/* The ways out of an empty result, as links in the sentence. */
+.empty-try {
+  font: inherit; color: var(--gold);
+  background: none; border: 0; padding: 0;
+  text-decoration: underline; text-underline-offset: 3px;
+  cursor: pointer;
+}
+.empty-try:hover { color: var(--ink); }
+.empty-try:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px; }
+
 /* ---------- Dialog ---------- */
 dialog {
   border: 1px solid var(--line);
@@ -421,6 +446,7 @@ dialog {
   padding: 0;
   max-width: 640px; width: calc(100vw - 40px);
   max-height: calc(100vh - 60px);
+  max-height: calc(100dvh - 60px); /* a phone's browser bars must not hide the foot */
   box-shadow: var(--shadow);
 }
 
@@ -437,9 +463,33 @@ dialog::backdrop {
 
 .dialog-head {
   display: flex; align-items: flex-start; gap: 16px;
-  padding: 22px 22px 14px;
+  padding: 22px 72px 14px 22px; /* the right side is the close button's corner */
   border-bottom: 1px solid var(--line);
 }
+
+/* The dialog scrolls as one block (js/dialog.js lays the note out for that),
+   but its two ways out never leave: the close button holds the top corner
+   and the Previous / Copy link / Next row the bottom edge. The button takes
+   no room in the flow, so nothing the layout measures has moved. */
+#dialog-close {
+  position: sticky; top: 10px; z-index: 2;
+  display: block;
+  margin: 22px 22px -56px auto; /* 22 + its own 34px, given back */
+  background: var(--bg-soft);
+}
+/* Once the head has scrolled away (js/dialog.js says so) the button gets
+   ground to stand on: a strip across the top, the foot row's twin, so the
+   lines pass under an edge and not under a button. It gives its height
+   back too. */
+.dialog-top {
+  position: sticky; top: 0; z-index: 1;
+  height: 54px; margin-bottom: -54px; /* 10 + the button's 34 + 10 */
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-soft);
+  visibility: hidden; pointer-events: none;
+}
+#place-dialog.is-scrolled .dialog-top { visibility: visible; }
 
 .dialog-symbol { font-size: 2.6rem; line-height: 1; }
 
@@ -627,6 +677,8 @@ dialog::backdrop {
   display: flex; gap: 10px;
   padding: 14px 22px 20px;
   border-top: 1px solid var(--line);
+  position: sticky; bottom: 0; z-index: 1;
+  background: var(--bg-soft);
 }
 
 .ghost-btn {
@@ -659,10 +711,11 @@ dialog::backdrop {
 .footer-note { font-family: Verdana, Geneva, sans-serif; font-size: 0.72rem; }
 
 .noscript {
-  padding: 20px; margin: 20px 0;
+  padding: 16px 20px; margin: 20px;
   border: 1px solid var(--gold); border-radius: var(--radius);
   color: var(--gold);
 }
+.noscript a { color: inherit; }
 
 /* ---------- Text Atlas (full-screen hero: character-grid world map) ---------- */
 .atlas {
@@ -755,6 +808,23 @@ dialog::backdrop {
    same test that decides what a click opens — so the word reads as the link it
    is. (The glyphs themselves live on the canvas; see "The living sea".) */
 .map-stage[data-sea-hover="true"] { cursor: pointer; }
+
+/* The one line the hero shows when the flat map could not be drawn
+   (js/map-fallback.js). Quiet, centred, and out of the globe's way. */
+.map-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--ink-dim);
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+#text-atlas[data-view="globe"] .map-fallback { display: none; }
 
 /* The pan/zoom unit. Sized mapW×mapH by map.js and transformed as one (scale
    about centre + translate). The base/sea/cloud/marker layers are absolute
@@ -896,6 +966,29 @@ dialog::backdrop {
   z-index: 8;
 }
 
+/* `transform` carries the zoom counter-scale, and js/map.js changes --zoom on
+   every zoom step — so a transition on `transform` restarted on all forty
+   markers at each step. Where the individual transform properties exist, the
+   centring moves to `translate`, the hover emphasis and the entrance to
+   `scale` (which composes about the same centre), and only `scale`
+   transitions; `transform` is left holding the counter-scale alone and just
+   follows the zoom. Older browsers keep the rules above as they were. */
+@supports (scale: 1) and (translate: 0px) {
+  .map-marker {
+    translate: -50% -50%;
+    transform: scale(calc(1 / var(--zoom, 1)));
+    transition: scale 0.15s ease, box-shadow 0.15s ease;
+  }
+  .map-marker:hover, .map-marker:focus-visible, .map-marker.is-hot {
+    transform: scale(calc(1 / var(--zoom, 1)));
+    scale: 1.4;
+  }
+  @keyframes marker-in {
+    from { opacity: 0; scale: 0.4; }
+    to   { opacity: 1; scale: 1; }
+  }
+}
+
 /* Marker hidden by an active search / category filter. It stays in the DOM
    (the dot's position is the answer) but reads as background noise. */
 .map-marker.is-dimmed {
@@ -1023,6 +1116,12 @@ dialog::backdrop {
   transition: border-color 0.15s, color 0.15s, background 0.15s;
   white-space: nowrap;
 }
+/* Floating over the full-screen map (css/globe.css): near-solid ground, no
+   blur to redo with every frame of sea. :where() keeps this as weak as the
+   base rule, so the hover, pressed and grouped states below still apply. */
+@media (min-width: 1100px) {
+  :where(body.atlas-full) .map-btn { background: rgba(9, 13, 28, 0.95); backdrop-filter: none; }
+}
 .map-btn:hover, .map-btn:focus-visible {
   border-color: var(--gold);
   color: var(--gold);
@@ -1102,6 +1201,21 @@ dialog::backdrop {
   z-index: 60;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* "A newer version is ready" (js/update-notice.js): the one message that
+   stays until it is answered. It sits above the map's control bars. */
+.toast.update-notice {
+  display: flex; align-items: center; gap: 8px;
+  bottom: 64px;
+  width: max-content; max-width: calc(100vw - 24px);
+  padding: 8px 10px 8px 16px;
+  pointer-events: auto;
+}
+/* In the stacked layout the control row is at the foot of the map: the
+   notice keeps to the window's edge, under it. */
+@media (max-width: 1099px) { .toast.update-notice { bottom: 14px; } }
+.update-notice > span { margin-right: 4px; }
+.update-notice .ghost-btn { flex: none; font-size: 0.78rem; padding: 6px 12px; }
+.update-notice .ghost-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 
 /* Place name routed into the sea beside its marker (js/map.js).
@@ -1203,6 +1317,9 @@ dialog::backdrop {
 }
 
 .map-ocean-label.is-placed { display: block; }
+/* A name the header or a floating panel is standing on (js/map.js,
+   veilLabels): held back, in place, until the map moves it clear. */
+.map-label.is-veiled, .map-ocean-label.is-veiled { visibility: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
   .map-label, .map-ocean-label { animation: none; }
@@ -1238,6 +1355,12 @@ dialog::backdrop {
 }
 
 .map-card.is-visible { opacity: 1; pointer-events: auto; }
+/* On the flat map only the link takes the pointer: the card often lies over
+   neighbouring rings, and they must stay hoverable and clickable through it
+   (js/map.js keeps the card open by geometry instead). */
+.map-stage .map-card.is-visible { pointer-events: none; }
+.map-stage .map-card.is-visible .map-card-cta { pointer-events: auto; }
+.map-stage .map-card-cta { width: fit-content; }
 .map-card[data-side="right"] { transform: translateX(8px); }
 .map-card[data-side="left"]  { transform: translateX(-8px); }
 .map-card.is-visible[data-side="right"] { transform: translateX(0); }
@@ -1558,6 +1681,10 @@ dialog::backdrop {
 .reader-btn:hover, .reader-btn:focus-visible {
   color: var(--gold); border-color: var(--gold); outline: none;
 }
+.reader-btn[aria-disabled="true"],
+.reader-btn[aria-disabled="true"]:hover { opacity: 0.4; cursor: default; color: var(--ink-dim); border-color: var(--line); }
+.surprise-btn:disabled,
+.surprise-btn:disabled:hover { opacity: 0.45; cursor: default; color: var(--ink-dim); border-color: var(--line); }
 .reader-bar .icon-btn { margin-left: 0; }
 
 .reader-stage {
@@ -1604,6 +1731,10 @@ dialog::backdrop {
   line-height: var(--lh-native-name);
   letter-spacing: var(--ls-native-name);
   color: var(--ink-dim);
+  /* The line is as wide as the measure and keeps its own direction; a
+     right-to-left name still starts under the title, as in the dialog,
+     rather than alone at the far edge of the page. */
+  text-align: left;
 }
 .book-native[data-wb="keep-all"] { word-break: keep-all; }
 
@@ -1688,6 +1819,7 @@ dialog::backdrop {
 @page { margin: 12mm; }
 
 @media print {
+  .update-notice { display: none !important; }
   body.is-reading { background: #fff; }
   body.is-reading > *:not(#reader) { display: none !important; }
 
@@ -1744,7 +1876,7 @@ dialog::backdrop {
 
 .map-art-inset { position: absolute; z-index: 7; }
 
-.dialog-map-actions[hidden], .map-art-inset[hidden] { display: none; }
+.dialog-map-actions[hidden], .map-art-inset[hidden], .map-art[hidden] { display: none; }
 
 .dialog-globe { display: inline-block; font: var(--font-card-link); line-height: var(--lh-card-link); color: var(--gold); margin: 0 0 8px; }
 .dialog-globe:hover { text-decoration: underline; }
@@ -1773,7 +1905,40 @@ html { scroll-padding-top: 92px; }
 :root[data-motion="paused"] .map-marker.is-pulsing .map-marker-ring,
 :root[data-motion="paused"] .map-user-ring { animation: none; }
 :root[data-motion="paused"] .card { transition: none; }
+/* Behind the reader (an opaque overlay) the markers do not pulse either. */
+body.is-reading .map-marker,
+body.is-reading .map-marker-ring { animation: none; }
 
 /* Phones: the flat sea steps further back on a small, dense map. */
 @media (max-width: 640px) { .map-sea:not(.map-clouds) { opacity: 0.3; } }
 
+
+/* ---------- One focus ring ---------- */
+/* Keyboard focus is the ring the map and globe controls draw (css/globe.css),
+   on every button of the page, the dialog and the field guide: hover and
+   focus used to share one 1px gold border, and the daily card showed nothing.
+   Declared last so it outranks the `outline: none` beside each hover rule.
+   Inside the dialog and the reader the ring hugs the control, where a wider
+   one would be clipped by the scrolling edge. */
+.daily-card:focus-visible,
+.surprise-btn:focus-visible,
+.ghost-btn:focus-visible,
+.icon-btn:focus-visible,
+.reader-btn:focus-visible,
+.notebook-btn:focus-visible,
+.notebook-input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+#place-dialog :is(.ghost-btn, .icon-btn, .notebook-btn, .notebook-input):focus-visible,
+.reader :is(.reader-btn, .icon-btn):focus-visible { outline-offset: 1px; }
+
+/* ---------- Pointer targets ---------- */
+/* The card's two small controls and the dialog's globe link draw 19px tall.
+   Each answers a 25px target through a pseudo-element, so no text moves and
+   no measured height changes; the field-note link is only as wide as its
+   words, so its box no longer lies under the More / Less button. */
+.card-more { align-self: flex-start; }
+.card-more, .dialog-globe { position: relative; }
+.card-more::after, .dialog-globe::after { content: ""; position: absolute; inset: -3px 0; }
+.card-toggle::after { content: ""; position: absolute; inset: -3px -6px; }

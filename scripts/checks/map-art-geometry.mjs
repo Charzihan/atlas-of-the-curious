@@ -1,7 +1,9 @@
 /* Node-only Phase 7 regressions. Geometry needs no browser or font engine;
-   the flow integration fixtures use explicitly synthetic, deterministic widths. */
+   the flow integration fixtures use explicitly synthetic, deterministic widths.
+   Run: node scripts/checks/map-art-geometry.mjs — and with the unit tests,
+   through test/earthxt/node-checks.test.mjs. */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { containsLineBox, polygonBoxRuns, countrySlots, boxesOverlap, markerObstacle, createMapArtEngine } from '../../js/map-art.js';
 import { MAP_STORY_TYPE, readMapStoryFamily } from '../../js/text.js';
 import { clusterPolygons, crossesAntimeridian, encodePolygons, ringBox } from '../map-outline-geometry.mjs';
@@ -47,12 +49,19 @@ assert(crossesAntimeridian(dateline));
 assert(crossesAntimeridian([[-179, 0], [0, 2], [179, 0]]), 'closing edge was not checked');
 assert.deepEqual(clusterPolygons([[dateline], [mainland[0], dateline], mainland]), [mainland]);
 assert.equal(clusterPolygons([[rectangle(178, 0, 2, 2)]]).length, 1, 'already split ring ending at 180 was rejected');
-const geo = JSON.parse(readFileSync(new URL('../../data/world-110m-countries.geojson', import.meta.url), 'utf8'));
-const malaysia = geo.features.find(f => f.properties.ADMIN === 'Malaysia').geometry.coordinates;
-const malaysiaKept = clusterPolygons(malaysia);
-assert.equal(malaysiaKept.length, 2, 'peninsular Malaysia was gap-pruned');
-assert(malaysiaKept.some(poly => ringBox(poly[0]).x1 < 108));
-assert(malaysiaKept.some(poly => ringBox(poly[0]).x0 > 108));
+// The real Malaysia, from the Natural Earth source scripts/build-map.mjs reads.
+// That file is git-ignored, so on a clone without it this one case is skipped
+// (and says so below); every other assertion here needs no data.
+const source = new URL('../../data/world-110m-countries.geojson', import.meta.url);
+const hasSource = existsSync(source);
+if (hasSource) {
+  const geo = JSON.parse(readFileSync(source, 'utf8'));
+  const malaysia = geo.features.find(f => f.properties.ADMIN === 'Malaysia').geometry.coordinates;
+  const malaysiaKept = clusterPolygons(malaysia);
+  assert.equal(malaysiaKept.length, 2, 'peninsular Malaysia was gap-pruned');
+  assert(malaysiaKept.some(poly => ringBox(poly[0]).x1 < 108));
+  assert(malaysiaKept.some(poly => ringBox(poly[0]).x0 > 108));
+}
 
 assert.deepEqual(MAP_STORY_TYPE.candidates.map(t => [t.size, t.lineHeight]), [[14, 18], [13, 16], [12, 15], [11, 14], [10, 13]]);
 assert.deepEqual(MAP_STORY_TYPE.inset, { size: 12, lineHeight: 16 });
@@ -89,4 +98,4 @@ try {
   assert.equal(blocked.text, req.text);
 } finally { delete globalThis.OffscreenCanvas; }
 
-console.log('Phase 7 Node geometry: exact hole/notch/sloped-edge boxes, panel/marker clearance, complete fallback, font registry, Malaysia, retained holes and antimeridian rejection PASS');
+console.log(`Phase 7 Node geometry: exact hole/notch/sloped-edge boxes, panel/marker clearance, complete fallback, font registry, ${hasSource ? 'Malaysia' : 'Malaysia SKIPPED (data/world-110m-countries.geojson is absent)'}, retained holes and antimeridian rejection PASS`);

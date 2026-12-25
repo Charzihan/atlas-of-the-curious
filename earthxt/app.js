@@ -32,6 +32,7 @@ const still = () => reducedMotion.matches || document.documentElement.dataset.mo
 const state = { ...HOME, targetDistance: HOME.distance, autoRotate: !still(), source: 'earth', labels: true, grid: false, serif: false };
 let geography = null, renderer, level = selectLOD(distanceToZoom(state.distance));
 let dirty = true, lastTime = 0, lastOceanPhase = -1, frameId = 0, metricTime = 0, renderedFrames = 0;
+let metricTimer = 0, oceanTimer = 0, serifResize = 0, globeName = '', reportedCamera = '';
 let fps = 0, projectionSum = 0, renderSum = 0, averageProjection = 0, averageRender = 0;
 let labelSum = 0, averageLabels = 0, frameNumber = 0;
 const pointers = new Map();
@@ -39,6 +40,13 @@ let pinchDistance = 0;
 let placeLayer;
 let active = true;
 let embeddedMode = false;
+// A globe nobody can see draws nothing: its tab is hidden, the atlas shows
+// the flat map, the stage is scrolled away, or the field guide or a field
+// note lies over the page. Being seen again resumes with one fresh frame.
+let onScreen = true, covered = false, blankUnderNote = false, measureExclusions = null;
+// `ready` once the geography is in and the first frame may be drawn.
+let ready = false, wasSeen = false;
+const unseen = () => !ready || document.hidden || !active || !onScreen || covered;
 const places = globePlaces(window.ATLAS_DATA?.places || []);
 
 function setRotation(enabled) {
@@ -47,13 +55,13 @@ function setRotation(enabled) {
     setText('live-status', 'All motion is paused. Use Resume all motion to rotate the globe.');
     enabled = false;
   }
-  state.autoRotate = enabled;
+  // Hovering a marker asks to stop a rotation that is usually already off.
+  if (state.autoRotate !== enabled) { state.autoRotate = enabled; invalidate(); }
   $('rotate-toggle')?.setAttribute('aria-pressed', String(enabled));
   // One name for one setting; the pressed state and the icon say whether it is on.
-  $('rotate-toggle')?.setAttribute('aria-label', 'Auto-rotate');
+  if (!embeddedMode) $('rotate-toggle')?.setAttribute('aria-label', 'Auto-rotate');
   setText('rotate-icon', enabled ? 'Ⅱ' : '▷');
   setText('rotate-text', 'Auto-rotate');
-  dirty = true;
 }
 function zoomTo(distance) {
   state.targetDistance = clamp(distance, MIN_DISTANCE, MAX_DISTANCE);
@@ -61,7 +69,7 @@ function zoomTo(distance) {
   if ($('zoom-slider')) $('zoom-slider').value = distanceToZoom(state.targetDistance) * 100;
   if ($('zoom-in')) $('zoom-in').disabled = state.targetDistance <= MIN_DISTANCE + 0.0001;
   if ($('zoom-out')) $('zoom-out').disabled = state.targetDistance >= MAX_DISTANCE - 0.0001;
-  dirty = true;
+  invalidate();
 }
 function zoomBy(factor) { zoomTo(1 + (state.targetDistance - 1) * factor); }
 function reset() {
@@ -77,7 +85,7 @@ function setSource(source) {
   $('source-synthetic')?.setAttribute('aria-pressed', String(source === 'synthetic'));
   setText('view-name', `${source === 'earth' ? 'EARTH' : 'SYNTHETIC'} / LIVE VIEW`);
   setText('live-status', source === 'earth' ? 'Showing Earth geography.' : 'Showing invented synthetic geography.');
-  dirty = true;
+  invalidate();
 }
 function prepareSerif() {
   if (!state.serif) return;
@@ -89,11 +97,12 @@ function prepareSerif() {
     if (!state.serif || renderer.paletteFor(level) !== entry) return;
     toggle?.setAttribute('aria-busy', 'false');
     setText('live-status', entry.status === 'ready' ? 'Measured glyphs ready.' : entry.reason);
-    dirty = true;
+    invalidate();
   });
 }
 function updateLOD(next) {
   level = next;
+  renderer.prepareRuns(level);
   prepareSerif();
   for (const button of document.querySelectorAll('[data-level]')) {
     const active = Number(button.dataset.level) === next.index;
@@ -101,7 +110,7 @@ function updateLOD(next) {
     button.setAttribute('aria-pressed', String(active));
   }
   setText('level-number', `${String(next.index).padStart(2, '0')} / ${String(LEVELS.length - 1).padStart(2, '0')}`);
-  setText('view-level', `${String(next.index).padStart(2, '0')} — ${next.name.toUpperCase()} VIEW`);
+  setText('view-level', embeddedMode ? next.name : `${String(next.index).padStart(2, '0')} — ${next.name.toUpperCase()} VIEW`);
   setText('view-description', next.description);
   if ($('border-legend')) $('border-legend').hidden = !next.borders;
   setText('live-status', `${next.name} detail. ${next.description}`);
@@ -122,7 +131,13 @@ function updateMetrics() {
   setText('metric-glyphs', number.format(metrics.visibleGlyphs));
   setText('metric-altitude', number.format((state.distance - 1) * EARTH_RADIUS_KM));
   setText('metric-data', geography ? `${(geography.loadedBytes / 1024 / 1024).toFixed(2)} MB` : 'Synthetic');
-  $('globe').setAttribute('aria-label', `Text globe, ${state.source === 'earth' ? 'Earth' : 'synthetic geography'}, ${level.name.toLowerCase()} detail, centered at ${coordinates}.`);
+  // The canvas's name says where the globe has come to rest. It is not
+  // rewritten while the globe moves: a name that changes every second can be
+  // read out again and again by a screen reader with focus on the globe.
+  const camera = `${state.latitude} ${state.longitude} ${state.distance}`, moving = camera !== reportedCamera && !state.autoRotate;
+  reportedCamera = camera;
+  const name = `Text globe, ${state.source === 'earth' ? 'Earth' : 'synthetic geography'}, ${level.name.toLowerCase()} detail, ${state.autoRotate ? 'turning' : `centered at ${coordinates}`}.`;
+  if (!moving && name !== globeName) $('globe').setAttribute('aria-label', globeName = name);
   if ($('debug-panel') && !$('debug-panel').hidden) {
     const values = {
       'Rendered frames': `${Math.round(fps)} fps`,
@@ -146,43 +161,66 @@ function updateMetrics() {
     }));
   }
 }
+// The loop runs on demand. Every change to what the globe shows goes through
+// invalidate(), which marks the picture stale and asks for one frame; a frame
+// asks for the next only while the globe is turning or easing to a zoom. A
+// still globe schedules nothing at all: the ocean's shimmer wakes it by timer
+// every 900 ms, and not even that when motion is paused or reduced.
+function invalidate() { dirty = true; requestFrame(); }
+function paint(time) {
+  const metrics = renderer.draw(state, level, state.source === 'earth' && geography ? geography : syntheticGeography,
+    { labels: state.labels, places: state.source === 'earth', grid: state.grid, serif: state.serif, animateOcean: !still(), time });
+  renderedFrames++;
+  frameNumber++;
+  projectionSum += metrics.projectionMs;
+  renderSum += metrics.renderMs;
+  labelSum += metrics.labelMs;
+  dirty = false;
+  // The readouts follow drawn frames at their own pace (reportMetrics).
+  if (!metricTimer) { metricTime = performance.now(); metricTimer = setTimeout(reportMetrics, 600); }
+}
+function requestFrame() { if (!frameId && !unseen()) frameId = requestAnimationFrame(frame); }
 function frame(time) {
   frameId = 0;
-  if (document.hidden || !active) return;
+  if (unseen()) return;
   const dt = lastTime ? Math.min((time - lastTime) / 1000, 0.06) : 0;
   lastTime = time;
   if (state.autoRotate && pointers.size === 0) {
     state.longitude = wrapLongitude(state.longitude + dt * 1.6);
     dirty = true;
   }
-  if (Math.abs(state.distance - state.targetDistance) > 0.00001) {
+  if (state.distance !== state.targetDistance) {
+    // Ease toward the target and arrive exactly: a target a hair away (the
+    // last ratio of a two-finger turn) must not keep the loop awake.
     state.distance += (state.targetDistance - state.distance) * (1 - Math.exp(-dt * 12));
-    if (Math.abs(state.distance - state.targetDistance) < 0.00001) state.distance = state.targetDistance;
+    if (Math.abs(state.distance - state.targetDistance) <= 0.00001) state.distance = state.targetDistance;
     dirty = true;
   }
   const nextLevel = selectLOD(distanceToZoom(state.distance), level);
   if (nextLevel !== level) { updateLOD(nextLevel); dirty = true; }
   const oceanPhase = still() ? 0 : Math.floor(time / 900);
   if (oceanPhase !== lastOceanPhase) { dirty = true; lastOceanPhase = oceanPhase; }
-  if (dirty) {
-    const metrics = renderer.draw(state, level, state.source === 'earth' && geography ? geography : syntheticGeography,
-      { labels: state.labels, places: state.source === 'earth', grid: state.grid, serif: state.serif, animateOcean: !still(), time });
-    renderedFrames++;
-    frameNumber++;
-    projectionSum += metrics.projectionMs;
-    renderSum += metrics.renderMs;
-    labelSum += metrics.labelMs;
-    dirty = false;
+  if (dirty) paint(time);
+  if (state.autoRotate || state.distance !== state.targetDistance) requestFrame();
+  else {
+    // Asleep: the next frame starts a fresh time step.
+    lastTime = 0;
+    if (!still() && !oceanTimer) oceanTimer = setTimeout(() => { oceanTimer = 0; requestFrame(); }, 900 - performance.now() % 900 + 4);
   }
-  if (time - metricTime >= 600) {
-    fps = renderedFrames * 1000 / (time - metricTime);
-    averageProjection = renderedFrames ? projectionSum / renderedFrames : 0;
-    averageRender = renderedFrames ? renderSum / renderedFrames : 0;
-    averageLabels = renderedFrames ? labelSum / renderedFrames : 0;
-    updateMetrics();
-    renderedFrames = 0; projectionSum = 0; renderSum = 0; labelSum = 0; metricTime = time;
-  }
-  frameId = requestAnimationFrame(frame);
+}
+// Frame rate and averages over the frames drawn since the last report, at
+// most every 600 ms. It reports once more after the last drawn frame, so a
+// globe that has come to rest reads 0 fps, and then stops.
+function reportMetrics() {
+  const now = performance.now();
+  metricTimer = 0;
+  fps = renderedFrames * 1000 / (now - metricTime);
+  averageProjection = renderedFrames ? projectionSum / renderedFrames : 0;
+  averageRender = renderedFrames ? renderSum / renderedFrames : 0;
+  averageLabels = renderedFrames ? labelSum / renderedFrames : 0;
+  updateMetrics();
+  if (renderedFrames) metricTimer = setTimeout(reportMetrics, 600);
+  renderedFrames = 0; projectionSum = 0; renderSum = 0; labelSum = 0; metricTime = now;
 }
 function nearestPlace(latitude, longitude, among = places) {
   const rad = Math.PI / 180;
@@ -227,7 +265,7 @@ function setupControls() {
       state.longitude = wrapLongitude(state.longitude - (event.clientX - previous.x) * sensitivity);
       state.latitude = clamp(state.latitude + (event.clientY - previous.y) * sensitivity, -89, 89);
     }
-    dirty = true;
+    invalidate();
   });
   const endPointer = event => {
     pointers.delete(event.pointerId);
@@ -249,7 +287,7 @@ function setupControls() {
       if (event.key === 'ArrowRight') state.longitude = wrapLongitude(state.longitude + step);
       if (event.key === 'ArrowUp') state.latitude = clamp(state.latitude + step, -89, 89);
       if (event.key === 'ArrowDown') state.latitude = clamp(state.latitude - step, -89, 89);
-      dirty = true;
+      invalidate();
     } else if (['+', '=', '-', '0', ' ', 'd', 'D'].includes(event.key)) {
       event.preventDefault();
       if (event.key === '+' || event.key === '=') zoomBy(0.75);
@@ -270,7 +308,7 @@ function setupControls() {
       setRotation(false);
       state.longitude = wrapLongitude(state.longitude + east * step);
       state.latitude = clamp(state.latitude + north * step, -89, 89);
-      dirty = true;
+      invalidate();
     });
   }
   listen('zoom-slider', 'input', event => zoomTo(zoomToDistance(Number(event.target.value) / 100)));
@@ -292,8 +330,8 @@ function setupControls() {
     }
     zoomTo(next.targetDistance);
   });
-  bindToggle('labels-toggle', on => { state.labels = on; dirty = true; });
-  bindToggle('grid-toggle', on => { state.grid = on; dirty = true; });
+  bindToggle('labels-toggle', on => { state.labels = on; invalidate(); });
+  bindToggle('grid-toggle', on => { state.grid = on; invalidate(); });
   bindToggle('serif-toggle', (on, toggle) => {
     state.serif = on;
     toggle.setAttribute('aria-busy', 'false');
@@ -301,7 +339,7 @@ function setupControls() {
       setText('live-status', 'Preparing measured glyphs…');
       prepareSerif();
     }
-    dirty = true;
+    invalidate();
   });
   listen('source-earth', 'click', () => setSource('earth'));
   listen('source-synthetic', 'click', () => setSource('synthetic'));
@@ -318,22 +356,103 @@ function setupControls() {
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
     });
   }
-  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) setRotation(false); dirty = true; });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { cancelAnimationFrame(frameId); frameId = 0; }
-    else resume();
-  });
+  reducedMotion.addEventListener('change', () => { if (reducedMotion.matches) setRotation(false); invalidate(); });
+  document.addEventListener('visibilitychange', seenChanged);
+  // Scrolled out of view (the atlas's cards lie below the globe).
+  if (typeof IntersectionObserver === 'function') {
+    new IntersectionObserver(entries => {
+      onScreen = entries[entries.length - 1].isIntersecting;
+      seenChanged();
+      // A resize under a field note can bring a globe that was scrolled away
+      // into view, its canvas cleared and the loop still paused by the note.
+      if (onScreen && blankUnderNote) paintUnderNote();
+    }, { threshold: 0.02 }).observe($('globe-stage'));
+  }
+  // Under the atlas's field guide (an opaque full-page reader, js/reader.js)
+  // or its field-note dialog (js/dialog.js). Neither announces itself, so
+  // their open state is watched where it lives: a body class and `open`.
+  const note = $('place-dialog');
+  const cover = () => { covered = document.body.classList.contains('is-reading') || Boolean(note?.open); seenChanged(); };
+  if (typeof MutationObserver === 'function' && (note || $('reader'))) {
+    const watch = new MutationObserver(cover);
+    watch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    if (note) watch.observe(note, { attributes: true, attributeFilter: ['open'] });
+    cover();
+  }
+}
+/** One frame for a globe whose canvas a resize cleared while a field note
+ * holds the loop still. Off screen it waits until the stage is seen again. */
+function paintUnderNote() {
+  if (!ready || !active || document.hidden || !$('place-dialog')?.open) { blankUnderNote = false; return; }
+  if (!onScreen) return;
+  blankUnderNote = false;
+  paint(performance.now());
+}
+function seenChanged() {
+  const seen = !unseen();
+  if (seen === wasSeen) return;
+  wasSeen = seen;
+  if (seen) resume();
+  else { cancelAnimationFrame(frameId); frameId = 0; clearTimeout(oceanTimer); oceanTimer = 0; }
 }
 function resume() {
-  if (!active || !renderer) return;
-  lastTime = 0; metricTime = performance.now(); renderedFrames = 0; projectionSum = 0; renderSum = 0; labelSum = 0; dirty = true;
-  if (!frameId) frameId = requestAnimationFrame(frame);
+  // The page may have scrolled or reflowed under the floating controls.
+  measureExclusions?.();
+  lastTime = 0; metricTime = performance.now(); renderedFrames = 0; projectionSum = 0; renderSum = 0; labelSum = 0;
+  invalidate();
 }
 /** Show or hide the globe without tearing it down: a hidden globe draws nothing. */
 function setActive(next) {
   active = next;
-  if (!active) { cancelAnimationFrame(frameId); frameId = 0; placeLayer?.hide(); pointers.clear(); }
-  else resume();
+  if (!active) { placeLayer?.hide(); pointers.clear(); }
+  seenChanged();
+}
+/** Measure country names a few at a time, in idle time or at the latest
+ * every 100 ms, about 4 ms a slice. Until the last one is in, the renderer
+ * draws the names it has (namesPending). */
+function prepareNamesWhenIdle(countries) {
+  const idle = typeof requestIdleCallback === 'function' ? callback => requestIdleCallback(callback, { timeout: 100 }) : callback => setTimeout(callback, 0);
+  let next = 0;
+  renderer.namesPending = true;
+  const slice = () => {
+    const start = performance.now();
+    do { renderer.prepareLabels(countries.slice(next, next + 3)); next += 3; }
+    while (next < countries.length && performance.now() - start < 4);
+    if (next < countries.length) idle(slice);
+    else renderer.namesPending = false;
+    if (level.labels) invalidate();
+  };
+  idle(slice);
+}
+/** The atlas's globe without its map data: one calm sentence, a way to try
+ * again and the way back to the flat map. Resolves with the geography once a
+ * retry succeeds; the cause goes to the console, not into the sentence. */
+function retryGeography(error) {
+  console.warn('The globe geography did not load:', error);
+  const notice = $('data-error'), retry = document.createElement('button'), flat = document.createElement('a');
+  retry.type = 'button';
+  retry.className = 'map-btn';
+  retry.textContent = 'Try again';
+  flat.href = '#/';
+  flat.textContent = 'flat map';
+  notice.replaceChildren('The globe’s map data could not load. ', retry, ' or go back to the ', flat, '.');
+  $('loading').hidden = true;
+  notice.hidden = false;
+  return new Promise(resolve => retry.addEventListener('click', async () => {
+    retry.disabled = true;
+    retry.textContent = 'Trying again…';
+    try {
+      const loaded = await loadGeography();
+      if (document.activeElement === retry) $('globe').focus({ preventScroll: true });
+      notice.hidden = true;
+      notice.replaceChildren();
+      resolve(loaded);
+    } catch (again) {
+      console.warn('The globe geography did not load:', again);
+      retry.disabled = false;
+      retry.textContent = 'Try again';
+    }
+  }));
 }
 /**
  * Start the globe in the current document. The globe page calls it on load;
@@ -353,6 +472,15 @@ async function main({ embedded = false } = {}) {
     readCategoryColors(document, window.ATLAS_DATA.categories), {
       standalone: document.documentElement.hasAttribute('data-standalone'), onInspect: () => setRotation(false),
       placeHref: embedded ? id => `#/place/${encodeURIComponent(id)}` : undefined,
+      spacedText: renderer.nativeSpacing,
+      // On a stage with no room for a place card clear of its ring (a phone's),
+      // the globe turns until the ring has risen `lift` pixels: near the
+      // centre of the view a pixel is (distance - 1) / focal radians.
+      onCrowded: lift => {
+        const degrees = lift * (state.distance - 1) / renderer.viewport.focal * 180 / Math.PI;
+        state.latitude = clamp(state.latitude - degrees, -89, 89);
+        invalidate();
+      },
       // Crowded rings merge at planet scale; a merged ring zooms to its places.
       onCluster: embedded ? members => {
         setRotation(false);
@@ -361,7 +489,7 @@ async function main({ embedded = false } = {}) {
         zoomTo(LEVELS[Math.min(level.index + 1, LEVELS.length - 1)].targetDistance);
         $('globe').focus({ preventScroll: true });
         setText('live-status', `Zoomed to ${members.map(place => place.name).join(', ')}.`);
-        dirty = true;
+        invalidate();
       } : null
     });
   renderer.places = placeLayer;
@@ -375,12 +503,20 @@ async function main({ embedded = false } = {}) {
     // Everything that floats over the stage: the control bars, and on the
     // full-screen globe the header's brand and search and the corner legend.
     const floating = () => [...document.querySelectorAll('.globe-controls, .view-tools, #atlas-filter, .site-header .brand, .site-header .search, .atlas-foot')];
-    const measureExclusions = () => {
+    // Only a rectangle that moved asks for a new frame, and an unseen globe
+    // is measured when it is seen again (resume).
+    let measured = '';
+    measureExclusions = () => {
+      if (unseen()) return;
       const base = stageEl.getBoundingClientRect();
-      renderer.exclusions = floating().filter(el => !el.hidden && el.getClientRects().length).map(el => el.getBoundingClientRect())
+      const zones = floating().filter(el => !el.hidden && el.getClientRects().length).map(el => el.getBoundingClientRect())
         .filter(r => r.width && r.right > base.left && r.left < base.right && r.bottom > base.top && r.top < base.bottom)
         .map(r => ({ x: r.left - base.left - 6, y: r.top - base.top - 6, width: r.width + 12, height: r.height + 12 }));
-      dirty = true;
+      const key = JSON.stringify(zones);
+      if (key === measured) return;
+      measured = key;
+      renderer.exclusions = zones;
+      invalidate();
     };
     if (typeof ResizeObserver === 'function') {
       const watch = new ResizeObserver(() => requestAnimationFrame(measureExclusions));
@@ -389,10 +525,13 @@ async function main({ embedded = false } = {}) {
     }
     window.addEventListener('atlas:filter', () => requestAnimationFrame(measureExclusions));
     window.addEventListener('atlas:view', event => { if (event.detail === 'globe') requestAnimationFrame(measureExclusions); });
-    // The floating header stays put while the page scrolls under it.
-    let exclusionFrame = 0;
+    // The floating header stays put while the page scrolls under it. Names
+    // move out of its way once the scroll comes to rest, not at every step:
+    // a still globe is not redrawn all the way down the page.
+    let scrollRest = 0;
     window.addEventListener('scroll', () => {
-      if (!exclusionFrame) exclusionFrame = requestAnimationFrame(() => { exclusionFrame = 0; measureExclusions(); });
+      clearTimeout(scrollRest);
+      scrollRest = setTimeout(measureExclusions, 140);
     }, { passive: true });
     // The page's Pause motion is the one authority: it holds rotation (and the
     // ocean) still, disables Auto-rotate meanwhile, and Resume restores
@@ -407,7 +546,7 @@ async function main({ embedded = false } = {}) {
         toggle.disabled = paused;
         toggle.title = paused ? 'All motion is paused — Resume all motion turns rotation back on' : 'Turn the globe on its own';
       }
-      dirty = true;
+      invalidate();
     };
     window.addEventListener('atlas:motion', event => holdMotion(Boolean(event.detail)));
     if (still() && !reducedMotion.matches) holdMotion(true, true);
@@ -423,10 +562,10 @@ async function main({ embedded = false } = {}) {
       state.latitude = target.latitude;
       state.longitude = target.longitude;
       setText('live-status', `Turned the globe to ${target.name}, the nearest match.`);
-      dirty = true;
+      invalidate();
     };
     window.addEventListener('atlas:visible', event => {
-      placeLayer.setFilter(event.detail); dirty = true;
+      placeLayer.setFilter(event.detail); invalidate();
       requestAnimationFrame(turnToMatches);
     });
     window.addEventListener('atlas:view', event => { if (event.detail === 'globe') requestAnimationFrame(turnToMatches); });
@@ -435,9 +574,19 @@ async function main({ embedded = false } = {}) {
   const resize = (width, height) => {
     if (width <= 0 || height <= 0) return;
     renderer.resize(width, height, devicePixelRatio);
-    prepareSerif();
+    renderer.prepareRuns(level);
+    // On a large window every step of a drag-resize is another cell size and
+    // another palette: measure only for the size the window comes to rest at
+    // (the globe is mono in between), as the flat map does.
+    clearTimeout(serifResize);
+    serifResize = setTimeout(prepareSerif, 150);
     placeLayer.resize(width, height);
-    dirty = true;
+    invalidate();
+    // Resizing clears the canvas, and a field note pauses the loop without
+    // hiding the globe (it is a translucent sheet over part of the page):
+    // repaint once here, or the rings would float over empty ground.
+    blankUnderNote = true;
+    paintUnderNote();
   };
   const observer = new ResizeObserver(entries => {
     const { width, height } = entries[0].contentRect;
@@ -446,21 +595,35 @@ async function main({ embedded = false } = {}) {
   observer.observe($('globe-stage'));
   try { geography = await loadGeography(); }
   catch (error) {
-    setSource('synthetic');
-    if ($('source-earth')) $('source-earth').disabled = true;
-    $('data-error').textContent = `${error.message} Showing synthetic geography. Reload to retry loading Earth.`;
-    $('data-error').hidden = false;
+    // An atlas of real places never shows an invented planet: it waits, with
+    // a plain notice, until the map data loads. The globe page (a bench) keeps
+    // its synthetic source and says so.
+    if (embedded) geography = await retryGeography(error);
+    else {
+      setSource('synthetic');
+      if ($('source-earth')) $('source-earth').disabled = true;
+      $('data-error').textContent = `${error.message} Showing synthetic geography. Reload to retry loading Earth.`;
+      $('data-error').hidden = false;
+    }
   }
-  renderer.prepareLabels(geography ? geography.labels() : syntheticGeography.labels());
+  // Country names show only at Countries detail, and measuring all of them
+  // is the longest task of opening the globe. The atlas's globe opens at
+  // Planet detail, so there it starts turning first and measures the names in
+  // idle slices; a link to a place opens at Countries and measures them now,
+  // as the globe page always does.
+  const countries = geography ? geography.labels() : syntheticGeography.labels();
+  if (embedded && !parsePlaceHash(location.hash, hashPrefix)) prepareNamesWhenIdle(countries);
+  else renderer.prepareLabels(countries);
   const stageSize = $('globe-stage').getBoundingClientRect();
   resize(stageSize.width, stageSize.height);
   $('loading').hidden = true;
   setRotation(state.autoRotate);
   zoomTo(state.distance);
   updateLOD(level);
-  metricTime = performance.now();
-  // Read-only instrumentation for manual profiling and end-to-end verification.
-  window.EARTHXT_DEBUG = Object.freeze({ snapshot: ({ includeGeometry = false } = {}) => ({ ...state, lod: level.index, lodId: level.id,
+  // Read-only instrumentation for manual profiling and end-to-end verification;
+  // rowRuns(false) repaints cell by cell so a check can compare the two paths.
+  window.EARTHXT_DEBUG = Object.freeze({ rowRuns: enabled => { renderer.rowRuns = Boolean(enabled) && renderer.nativeSpacing; invalidate(); },
+    snapshot: ({ includeGeometry = false } = {}) => ({ ...state, lod: level.index, lodId: level.id,
     serifPalette: renderer.paletteSnapshot(level),
     ...renderer.metrics, ...placeLayer.snapshot(), fps, averageProjection, averageRender, averageLabels, frameNumber, loadedBytes: geography?.loadedBytes ?? 0,
     ...(includeGeometry ? renderer.labelSnapshot() : {}),
@@ -479,12 +642,13 @@ async function main({ embedded = false } = {}) {
     updateLOD(LEVELS[2]);
     renderer.draw(state, level, geography, { labels: state.labels, places: true, grid: state.grid, serif: state.serif });
     placeLayer.show(id);
-    dirty = true;
+    invalidate();
   };
   window.addEventListener('hashchange', openHash);
   openHash();
   updateMetrics();
-  if (active && !frameId) frameId = requestAnimationFrame(frame);
+  ready = true;
+  seenChanged();
 }
 export function mountGlobe(options) {
   return main(options).then(() => ({ setActive }), error => {

@@ -1,0 +1,28 @@
+/* Atlas of the Curious — without JavaScript.
+
+   index.html links this sheet from inside <noscript>, so it is fetched only
+   where scripts are switched off, in any browser (a `scripting: none` media
+   query would leave out the ones that do not know it). The page's markup
+   starts in the full-screen layout (body.atlas-full, body.header-over-atlas)
+   so a wide screen's first paint does not shift; with no script there is no
+   map to fill the window. The page falls back to the header on solid ground,
+   the notice with its link to the plain pages (places/), the field notes'
+   heading and the footer. Everything a script would have filled or answered
+   steps aside: a control that does nothing is worse than none. */
+body.atlas-full.header-over-atlas .site-header {
+  position: sticky;
+  background: rgba(11, 16, 32, 0.85);
+  border-bottom-color: var(--line);
+  backdrop-filter: blur(10px);
+  transition: none; /* this sheet arrives after the first paint: no fade */
+}
+/* The map section: its intro and key describe a map that is not drawn. */
+#text-atlas,
+/* Search, today's pick with its two buttons, the filter row, and the list
+   they would have filled. */
+#search-form,
+#daily-pick,
+.controls,
+#results-status,
+#grid-title,
+#grid { display: none; }

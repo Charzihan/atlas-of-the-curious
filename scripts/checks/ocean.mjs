@@ -32,14 +32,20 @@
         browser resolved. A glyph a hair wider than the cell would shear the
         character grid the whole map is built on.
 
-     6. It holds 30 fps, and it costs nothing. 120 frames at a 4× CPU throttle
-        with the idle sea running, at both viewport sizes, measured twice over:
-        once with the open ocean and once with `?noflags=openOcean`, twice each
-        with the better sample counting. The average and the median must clear
-        the two-vsync ceiling the serif atlas is held to *or* stay near what the
-        old sea costs at the same size — at 2000×900 the old sea does not always
-        clear that ceiling either, and a budget the code being replaced cannot
-        meet is not a budget, it is a coincidence.
+     6. It stays cheap, and it costs nothing extra. 120 frames with the idle
+        sea running, at both viewport sizes, measured twice over: once with the
+        open ocean and once with `?noflags=openOcean`, twice each with the
+        better sample counting. What is measured is main-thread CPU time per
+        frame, unthrottled (cpuMeter in ../browser-harness.mjs) — it was the
+        frame interval under a 4× CPU throttle, which on a machine without a
+        GPU times the software compositor. Script and task time must clear
+        FRAME_CPU_BUDGET *or* stay near what the old sea costs at the same size
+        — at 2000×900 the old sea does not clear a budget calibrated at
+        1280×800 either, and a budget the code being replaced cannot meet is
+        not a budget, it is a coincidence. A timing budget: ATLAS_TIMING
+        decides what a miss means. The throttled frames still run, for the
+        count of main-thread pretext calls made during them (always enforced),
+        and their intervals are printed.
         The extended grid carries 10% more water cells than the world grid at
         1280×800 and 67% more at 2000×900 (it was 15% and 74% on the 150 × 39
         grid, whose cells were larger and whose margin therefore held fewer of
@@ -49,6 +55,7 @@
    sweep are scripts/checks/sea.mjs's claims and are unchanged by any of this;
    scripts/smoke.mjs runs both. Nothing here ships with the site. */
 import { flowAt } from "../../js/currents.js";
+import { cpuMeter, cheapest, fmtCpu, timingCheck, FRAME_CPU_BUDGET } from "../browser-harness.mjs";
 
 export const VIEWPORTS = [
   { width: 1280, height: 800 },
@@ -56,19 +63,14 @@ export const VIEWPORTS = [
 ];
 export const FRAME_SAMPLES = 120;
 export const CPU_THROTTLE = 4;
-// One vsync is 16.67ms; two of them is 30 fps. Under a 4× throttle every frame
-// lands on a whole quantum, so the budget is inclusive of 1ms of rAF jitter —
-// the same allowance scripts/checks/map-art-extra.mjs makes.
-export const FRAME_BUDGET_MS = 1000 / 30 + 1;
-/* …or, where even the sea this replaces cannot hold 30 fps, this much more than
-   that sea costs. The margin over it is wide on purpose: a throttled frame
-   timing on a developer machine moves by several milliseconds between runs
-   depending on what else is building, and the same pair of measurements has
-   come out either way round. This is a tripwire for a real regression — a
-   doubling, an allocation per cell, a second full-screen layer to composite —
-   not a stopwatch. The numbers themselves are printed either way, and the
-   average and the median are what is gated: the tail is one frame in twenty and
-   a garbage collection lands on it. */
+/* The budget is FRAME_CPU_BUDGET (scripts/browser-harness.mjs) or, where even
+   the sea this replaces does not clear it, this much more than that sea costs.
+   The margin dates from when the measurement was a throttled frame interval
+   that moved by several milliseconds between runs; in thread CPU time the pair
+   repeats to within about a tenth, and the margin is kept wide so that this
+   stays a tripwire for a real regression — a doubling, an allocation per cell,
+   a second full-screen layer — and not a stopwatch. The numbers themselves are
+   printed either way. */
 export const FRAME_REGRESSION = 1.4;
 // Of the world grid's water cells, how many the currents must actually move.
 export const MIN_MOVING = 0.8;
@@ -260,12 +262,20 @@ async function visit(browser, origin, viewport, options) {
       const baseline = await page.evaluate(FRAME_RUN, FRAME_SAMPLES);
       await page.evaluate(() => window.ATLAS_MAP_DEBUG.startIdle());
       await page.waitForTimeout(IDLE_WARMUP_MS);
+      /* The cost, in main-thread CPU time, before the throttle goes on (a
+         throttle spins the thread, and the spin would be counted as work).
+         Twice, and the better one counts: two samples and a minimum is the
+         cheapest way to ask "how much is this when it is the thing running",
+         which is the question the budget is about. */
+      const meter = await cpuMeter(context, page);
+      const cpu = cheapest([
+        await meter.measure(FRAME_RUN, FRAME_SAMPLES),
+        await meter.measure(FRAME_RUN, FRAME_SAMPLES)
+      ]).cpu;
+      await meter.detach();
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_THROTTLE });
-      /* Twice, and the better one counts. These runs share a machine with
-         whatever else is building at the time, and a run that lost half a
-         second to someone else's compiler measures that, not this. Two samples
-         and a minimum is the cheapest way to ask "how fast is this when it is
-         the thing running", which is the question the budget is about. */
+      // The throttled frames: their intervals are printed, and the count of
+      // main-thread pretext calls made during them is enforced.
       await page.evaluate(() => window.ATLAS_MAP_DEBUG.resetCounters());
       const first = await page.evaluate(FRAME_RUN, FRAME_SAMPLES);
       const second = await page.evaluate(FRAME_RUN, FRAME_SAMPLES);
@@ -274,6 +284,7 @@ async function visit(browser, origin, viewport, options) {
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
       await page.evaluate(() => window.ATLAS_MAP_DEBUG.stopIdle());
       await cdp.detach();
+      idle.cpu = cpu;
       frames = { baseline, idle };
     }
     return { state, world, zoomed, frames, errors };
@@ -391,29 +402,34 @@ function reportViewport(label, on, off, fail) {
     if (w.check.overlaps) fail(`${label} the labels overlap something at ${what} (${w.check.overlaps})`);
   }
 
-  /* ---- 6. It holds 30 fps, and it costs nothing -------------------------- */
+  /* ---- 6. It stays cheap, and it costs nothing extra --------------------- */
   if (on.frames && off.frames) {
     const b = on.frames.baseline, t = on.frames.idle, was = off.frames.idle;
     const budget = {
-      avg: Math.max(FRAME_BUDGET_MS, was.avg * FRAME_REGRESSION + 1),
-      median: Math.max(FRAME_BUDGET_MS, was.median * FRAME_REGRESSION + 1)
+      script: Math.max(FRAME_CPU_BUDGET.script, was.cpu.script * FRAME_REGRESSION),
+      task: Math.max(FRAME_CPU_BUDGET.task, was.cpu.task * FRAME_REGRESSION)
     };
     console.log(
-      `  frames: unthrottled vsync avg ${fmt(b.avg)}ms; idle sea at ${CPU_THROTTLE}x CPU ` +
+      `  main thread (${t.cpu.domain}, 1x CPU, cheaper of 2): idle sea ${fmtCpu(t.cpu)} ` +
+      `— the same sea without the open ocean ${fmtCpu(was.cpu)} ` +
+      `(budget script ${fmt(budget.script)}ms, task ${fmt(budget.task)}ms)`
+    );
+    console.log(
+      `  frame intervals, not judged: unthrottled avg ${fmt(b.avg)}ms; idle sea at ${CPU_THROTTLE}x CPU ` +
       `avg ${fmt(t.avg)}ms / median ${fmt(t.median)}ms / p95 ${fmt(t.p95)}ms / max ${fmt(t.max)}ms ` +
       `over ${t.frames} frames with ${t.sentences} sentence(s) adrift ` +
-      `(second sample avg ${fmt(t.other)}ms) — the same sea without the open ocean ` +
-      `avg ${fmt(was.avg)}ms / median ${fmt(was.median)}ms / p95 ${fmt(was.p95)}ms ` +
-      `(budget avg ${fmt(budget.avg)}ms, median ${fmt(budget.median)}ms; 30 fps is ${fmt(FRAME_BUDGET_MS)}ms)`
+      `(second sample avg ${fmt(t.other)}ms) — without the open ocean ` +
+      `avg ${fmt(was.avg)}ms / median ${fmt(was.median)}ms / p95 ${fmt(was.p95)}ms`
     );
     if (t.frames !== FRAME_SAMPLES) fail(`${label} timed ${t.frames} frames, expected ${FRAME_SAMPLES}`);
     if (!t.sentences) fail(`${label} nothing was drifting during the timed frames`);
-    for (const metric of ["avg", "median"]) {
-      if (t[metric] > budget[metric]) {
-        fail(`${label} the open ocean's ${metric} frame is ${fmt(t[metric])}ms at ${CPU_THROTTLE}x CPU ` +
-             `— budget ${fmt(budget[metric])}ms (30 fps is ${fmt(FRAME_BUDGET_MS)}ms; the same page ` +
-             `with ?noflags=openOcean ran ${fmt(was[metric])}ms)`);
-      }
+    for (const key of ["script", "task"]) {
+      timingCheck(
+        t.cpu[key] <= budget[key],
+        `${label} the open ocean costs the main thread ${fmt(t.cpu[key])}ms of ${key} per idle frame ` +
+        `— budget ${fmt(budget[key])}ms (the same page with ?noflags=openOcean costs ` +
+        `${fmt(was.cpu[key])}ms)`, fail
+      );
     }
     if (t.layouts) fail(`${label} ${t.layouts} main-thread pretext call(s) during the timed frames`);
   }

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Credits and licences — Atlas of the Curious</title>
+  <meta name="description" content="Where the geography of Atlas of the Curious comes from, and the notices its sources ask for: Natural Earth, Terrain Tiles, the Copernicus DEM and the pretext library.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b1020">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <link rel="canonical" href="https://charzihan.github.io/atlas-of-the-curious/credits/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Atlas of the Curious">
+  <meta property="og:url" content="https://charzihan.github.io/atlas-of-the-curious/credits/">
+  <meta property="og:title" content="Credits and licences — Atlas of the Curious">
+  <meta property="og:description" content="Where the geography of Atlas of the Curious comes from, and the notices its sources ask for: Natural Earth, Terrain Tiles, the Copernicus DEM and the pretext library.">
+  <meta property="og:image" content="https://charzihan.github.io/atlas-of-the-curious/img/og-cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Atlas of the Curious — a text-rendered world map with 40 marked wonders">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Credits and licences — Atlas of the Curious">
+  <meta name="twitter:description" content="Where the geography of Atlas of the Curious comes from, and the notices its sources ask for: Natural Earth, Terrain Tiles, the Copernicus DEM and the pretext library.">
+  <meta name="twitter:image" content="https://charzihan.github.io/atlas-of-the-curious/img/og-cover.png">
+  <meta name="twitter:image:alt" content="Atlas of the Curious — a text-rendered world map with 40 marked wonders">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="icon" href="../img/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../img/apple-touch-icon.png">
+  <link rel="stylesheet" href="../css/place.css">
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="back" href="../">&#8592; Back to the atlas</a>
+    </header>
+    <main>
+    <p class="kicker">Sources</p>
+    <h1>Credits and licences</h1>
+    <p class="tagline">Both maps are drawn from open geographic data, and every line of text is measured by one open-source library. These are their notices.</p>
+    <section class="prose" aria-labelledby="credit-shapes">
+      <h2 id="credit-shapes">Coastlines, borders and rivers</h2>
+      <p>Made with <a href="https://www.naturalearthdata.com/">Natural Earth</a>: country shapes at 1:110m for the flat map and 1:50m for the globe, rivers and lake centerlines at 1:50m. Natural Earth data are in the <a href="https://www.naturalearthdata.com/about/terms-of-use/">public domain</a>. Borders reflect the source dataset.</p>
+    </section>
+    <section class="prose" aria-labelledby="credit-relief">
+      <h2 id="credit-relief">Land heights and sea depths</h2>
+      <p>The relief of both maps is sampled from <a href="https://registry.opendata.aws/terrain-tiles/">Terrain Tiles</a> on the AWS Open Data registry; the surface of the Greenland and Antarctic ice sheets comes from the <a href="https://registry.opendata.aws/copernicus-dem/">Copernicus GLO-90 DEM</a>.</p>
+      <p>Terrain Tiles combine several datasets. Their <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">attribution</a> reads:</p>
+      <ul>
+        <li>ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and funded under National Science Foundation awards 1043681, 1559691, and 1542736;</li>
+        <li>Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017;</li>
+        <li>Austria terrain data © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich;</li>
+        <li>Canada terrain data contains information licensed under the Open Government Licence – Canada;</li>
+        <li>Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers;</li>
+        <li>Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration;</li>
+        <li>Mexico terrain data source: INEGI, Continental relief, 2016;</li>
+        <li>New Zealand terrain data Copyright 2011 Crown copyright (c) Land Information New Zealand and the New Zealand Government (All rights reserved);</li>
+        <li>Norway terrain data © Kartverket;</li>
+        <li>United Kingdom terrain data © Environment Agency copyright and/or database right 2015. All rights reserved;</li>
+        <li>United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.</li>
+      </ul>
+      <p>Ice-sheet surface: produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>
+    </section>
+    <section class="prose" aria-labelledby="credit-text">
+      <h2 id="credit-text">Text measurement</h2>
+      <p>Text is measured and broken into lines by <a href="https://github.com/chenglou/pretext">@chenglou/pretext</a>, shipped unchanged with the site under this licence:</p>
+      <pre class="licence">MIT License
+
+Copyright (c) 2026 Pretext contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre>
+    </section>
+    <section class="prose" aria-labelledby="credit-site">
+      <h2 id="credit-site">This site</h2>
+      <p>Atlas of the Curious is a static site: plain HTML, CSS and JavaScript modules, with no framework, no trackers and no requests to anyone else. <a href="https://github.com/Charzihan/atlas-of-the-curious">Source on GitHub</a>.</p>
+    </section>
+    </main>
+    <footer class="foot">
+      <p><span class="brand" aria-hidden="true">&#10022;</span> Atlas of the Curious &mdash; a static site: no cookies, no trackers, no third-party requests.</p>
+      <p class="note">Coordinates approximate. Pack water, sunscreen, and humility.</p>
+    </footer>
+  </div>
+</body>
+</html>
