@@ -1190,26 +1190,32 @@
     }
   }
 
+  // The chips are built once; a press only moves the pressed state. (They
+  // used to be rebuilt on every press, which destroyed the focused button and
+  // dropped keyboard focus to the page.)
+  var chipButtons = new Map();
   function renderChips() {
-    chipsEl.textContent = "";
-    var all = document.createElement("button");
-    all.type = "button";
-    all.className = "chip" + (state.category === "all" ? " active" : "");
-    all.textContent = "All";
-    all.setAttribute("aria-pressed", String(state.category === "all"));
-    all.addEventListener("click", function () { setCategory("all"); });
-    chipsEl.appendChild(all);
-
-    DATA.categories.forEach(function (c) {
-      var count = DATA.places.filter(function (p) { return p.category === c.id; }).length;
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "chip" + (state.category === c.id ? " active" : "");
-      b.textContent = c.label + " · " + count;
-      b.style.setProperty("--chip-accent", "var(--category-" + c.id + ", var(--gold))");
-      b.setAttribute("aria-pressed", String(state.category === c.id));
-      b.addEventListener("click", function () { setCategory(c.id); });
-      chipsEl.appendChild(b);
+    if (!chipButtons.size) {
+      var add = function (id, label) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.textContent = label;
+        if (id !== "all") b.style.setProperty("--chip-accent", "var(--category-" + id + ", var(--gold))");
+        b.addEventListener("click", function () { setCategory(id); });
+        chipsEl.appendChild(b);
+        chipButtons.set(id, b);
+      };
+      add("all", "All");
+      DATA.categories.forEach(function (c) {
+        var count = DATA.places.filter(function (p) { return p.category === c.id; }).length;
+        add(c.id, c.label + " · " + count);
+      });
+    }
+    chipButtons.forEach(function (b, id) {
+      var on = state.category === id;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
     });
   }
 
@@ -1473,7 +1479,9 @@
     e.preventDefault(); // never navigate away from the page
     state.query = searchInput.value;
     render();
-    searchInput.blur();
+    // Blurring dismisses an on-screen keyboard; with a real keyboard it would
+    // only throw the focus away.
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) searchInput.blur();
   });
   sortSelect.addEventListener("change", function () {
     // Distance sorting needs a fix from "Locate me" first.
