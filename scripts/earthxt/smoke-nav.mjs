@@ -292,8 +292,57 @@ try {
     await page.waitForFunction(() => document.getElementById('text-atlas').dataset.view === 'flat');
     await context.close();
   }
+  // A finger on a phone's globe. A ring low on the stage has no room for its
+  // card: the tap must still open the note (no card or lift may slide in
+  // under the finger first), and a card left open goes at the next press.
+  {
+    const context = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    const touch = await context.newCDPSession(page);
+    const tap = async (x, y) => {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await page.waitForTimeout(70);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const scene = () => page.evaluate(() => {
+      const stage = document.getElementById('globe-stage').getBoundingClientRect(), ring = document.querySelector('.globe-marker[data-id="istanbul"]').getBoundingClientRect();
+      return { top: stage.top, x: ring.left + ring.width / 2, y: ring.top + ring.height / 2, card: !document.getElementById('globe-place-card').hidden };
+    });
+    await page.goto(`${server.origin}/#/globe/place/istanbul`);
+    await page.waitForFunction(() => window.EARTHXT_DEBUG?.snapshot().visibleGlyphs > 500 && !document.getElementById('globe-place-card').hidden);
+    await page.waitForTimeout(600);
+    await tap(30, (await scene()).top + 20);
+    await page.waitForFunction(() => document.getElementById('globe-place-card').hidden);
+    // Drag bare globe until the ring sits just under the middle of the stage.
+    for (let step = 0; step < 8; step++) {
+      const now = await scene(), by = now.top + 165 - now.y;
+      if (Math.abs(by) < 2) break;
+      await page.mouse.move(30, now.top + 60);
+      await page.mouse.down();
+      await page.mouse.move(30, now.top + 60 + by * 0.9, { steps: 4 });
+      await page.mouse.up();
+      await page.waitForTimeout(250);
+    }
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(300);
+    const low = await scene();
+    assert.ok(Math.abs(low.y - low.top - 165) < 6 && !low.card, 'the ring waits low on the stage with no card open');
+    await tap(low.x, low.y);
+    await page.waitForFunction(() => document.getElementById('place-dialog').open, null, { timeout: 5000 })
+      .catch(() => assert.fail('a tap on a low ring opens its field note'));
+    assert.equal(new URL(page.url()).hash, '#/place/istanbul');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('place-dialog').open);
+    await page.waitForTimeout(400);
+    // Focus is back on the ring, so its card is; a tap on bare globe closes it.
+    await tap(30, (await scene()).top + 20);
+    await page.waitForTimeout(400);
+    assert.equal((await scene()).card, false, 'a tap elsewhere on the stage puts the card away');
+    await context.close();
+  }
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, a steady canvas name, dialog and marker links, place card clear of its ring, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
+  console.log('PASS: a touch tap on a low ring, desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, a steady canvas name, dialog and marker links, place card clear of its ring, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
 } catch (error) {
   console.error(`Globe navigation smoke failed: ${error.message}`);
   process.exitCode = 1;

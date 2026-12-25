@@ -399,6 +399,31 @@ test('a crowded card lifts from fresh ring positions and survives the ring slidi
     draw(300, 260);
     await Promise.resolve();
     assert.equal(lifts.length, 4, 'and not again on later frames');
+    // A finger's enter is the start of a tap: no card and no lift, or the
+    // ring would slide from under the finger and the card take the click.
+    layer.hide();
+    ring.events.get('pointerenter')({ pointerType: 'touch', clientX: 150, clientY: 130 });
+    assert.equal(layer.card.hidden, true, 'a touch on a ring shows no card before its click');
+    assert.equal(lifts.length, 4, 'and lifts nothing');
+    // The focus a browser gives a tapped ring (after the release, before the
+    // click) is part of the tap and waits for the click as well.
+    ring.events.get('pointerup')({ pointerType: 'touch' });
+    ring.events.get('focus')();
+    assert.equal(layer.card.hidden, true, 'the focus of a tap shows no card');
+    assert.equal(lifts.length, 4, 'and lifts nothing');
+    // A hovering pen gets the card where it fits, on a globe that stays put.
+    ring.events.get('pointerenter')({ pointerType: 'pen', clientX: 150, clientY: 130 });
+    assert.equal(layer.card.hidden, false);
+    assert.equal(lifts.length, 4, 'a pen lifts nothing either');
+    // A card left open (touch sends it no leave) goes at the next press on
+    // the stage, unless the press is on the card or on its own ring.
+    stage.events.get('pointerdown')({ target: ring });
+    assert.equal(layer.card.hidden, false, 'a press on the active ring keeps its card');
+    layer.card.contains = node => node === layer.parts.cta;
+    stage.events.get('pointerdown')({ target: layer.parts.cta });
+    assert.equal(layer.card.hidden, false, 'a press inside the card keeps it');
+    stage.events.get('pointerdown')({ target: stage });
+    assert.equal(layer.card.hidden, true, 'a press elsewhere on the stage hides it');
   } finally {
     t.mock.timers.reset();
     if (document === undefined) delete globalThis.document; else globalThis.document = document;

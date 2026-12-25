@@ -9,6 +9,8 @@ const MAX_LEADER = 80;
 // The place card keeps this far from the stage's edge, and from its ring's
 // centre when it sits beside it or under/over it.
 const CARD_EDGE = 8, CARD_BESIDE = 18, CARD_ABOVE = 14;
+// A focus this soon after a finger or pen lifts from a ring belongs to its tap.
+const TAP_FOCUS_MS = 400;
 // Move a marker button, writing its style only when the position changed.
 function place(node, transform) {
   if (node.placedAt === transform) return;
@@ -79,9 +81,21 @@ export class PlaceLayer {
       button.setAttribute('aria-describedby', 'globe-place-card');
       button.style.setProperty('--accent', `var(--category-${place.category}, var(--gold))`);
       button.hidden = true;
-      const inspect = pointer => { if (this.restoring) return; onInspect(); this.show(place.id, { pointer }); };
-      button.addEventListener('pointerenter', event => inspect(event.pointerType === 'mouse' ? { x: event.clientX, y: event.clientY } : undefined));
-      button.addEventListener('focus', () => inspect());
+      const inspect = (pointer, lift = true) => { if (this.restoring) return; onInspect(); this.show(place.id, { pointer, lift }); };
+      // Only a mouse rests on a ring. A finger's enter is the start of a tap:
+      // a card or a lift now would slide the ring from under it and take the
+      // tap's click, so the touch only stops the globe and the click does the
+      // rest. A pen may hover: it gets the card, but the globe stays put.
+      button.addEventListener('pointerenter', event => {
+        if (event.pointerType === 'mouse') inspect({ x: event.clientX, y: event.clientY });
+        else if (event.pointerType === 'touch') { if (!this.restoring) onInspect(); }
+        else inspect(undefined, false);
+      });
+      // The browser focuses a tapped ring between the finger's release and
+      // its click: that focus is the tap's too, and waits for the click.
+      let released = -Infinity;
+      button.addEventListener('pointerup', event => { if (event.pointerType !== 'mouse') released = performance.now(); });
+      button.addEventListener('focus', () => { if (performance.now() - released > TAP_FOCUS_MS) inspect(); });
       button.addEventListener('pointerleave', () => this.scheduleHide());
       button.addEventListener('blur', () => this.scheduleHide());
       button.addEventListener('click', () => {
@@ -126,6 +140,12 @@ export class PlaceLayer {
       this.heldForLift = null;
       this.scheduleHide();
     });
+    // A press anywhere else on the stage puts the card away. Touch sends the
+    // card no leave to schedule that, so without this a tapped card stays.
+    stage.addEventListener('pointerdown', event => {
+      if (!this.activeId || this.card.contains(event.target) || event.target === this.nodes.get(this.activeId)) return;
+      this.hide();
+    });
     stage.addEventListener('keydown', event => {
       if (event.key === 'Escape' && this.activeId) { event.preventDefault(); this.hide(); }
     });
@@ -159,7 +179,7 @@ export class PlaceLayer {
     // any lift is worked out after the next frame (draw).
     if (this.activeId) this.show(this.activeId, { afterDraw: true });
   }
-  show(id, { pointer = null, afterDraw = false } = {}) {
+  show(id, { pointer = null, afterDraw = false, lift = true } = {}) {
     const place = this.byId.get(id), fit = this.fits.get(id);
     if (!place || !fit) return;
     clearTimeout(this.dismissTimer);
@@ -193,7 +213,7 @@ export class PlaceLayer {
       this.cardSize = { width: this.card.offsetWidth, height: this.card.offsetHeight };
     }
     this.liftAfterDraw = afterDraw;
-    this.heldForLift = !afterDraw && this.liftIfCrowded() ? pointer : null;
+    this.heldForLift = lift && !afterDraw && this.liftIfCrowded() ? pointer : null;
     this.positionCard();
   }
   /** Still no room clear of the active ring: ask for the globe to be lifted
