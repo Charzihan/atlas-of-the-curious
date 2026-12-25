@@ -107,13 +107,19 @@ export async function runMapArtExtraChecks(browser, origin) {
     }
     assert.equal(serif.layouts, 0, 'serif fluid performed main-thread layout');
     assert.equal(idle.layouts, 0, 'idle mode performed main-thread layout');
-    // Timing budgets (ATLAS_TIMING decides what a miss means): the serif sea
-    // may cost the main thread at most a quarter more than the monospace sea
-    // beside it, and must clear the absolute per-frame budget on its own.
-    // Both used to be frame intervals at a 4x throttle, where every frame
-    // lands on a whole vsync and one quantum decided the result.
+    // Timing budgets (ATLAS_TIMING decides what a miss means): what the serif
+    // sea may cost the main thread next to the monospace sea beside it, and
+    // the absolute per-frame budget on its own. Both used to be frame
+    // intervals at a 4x throttle ("serif within 1.25x of idle"), where every
+    // frame lands on a whole vsync and the two seas read the same unless one
+    // of them crossed a quantum. In CPU time the difference is visible: over
+    // three runs on the calibration machine serif cost 1.13-1.31 times the
+    // monospace script (3.72-3.87ms against 2.85-3.42ms) and 1.08-1.21 times
+    // its tasks (10.84-12.22ms against 9.26-11.32ms). The ratios allow that
+    // much and a little more; a serif path that doubled its work would not fit.
+    const SERIF_OVER_MONO = { script: 1.5, task: 1.35 };
     for (const key of ['script', 'task']) {
-      timingCheck(serifCpu[key] <= idleCpu[key] * 1.25 + 0.5, `serif ${key} ${serifCpu[key].toFixed(2)}ms per frame exceeds 1.25x monospace idle ${idleCpu[key].toFixed(2)}ms`);
+      timingCheck(serifCpu[key] <= idleCpu[key] * SERIF_OVER_MONO[key], `serif ${key} ${serifCpu[key].toFixed(2)}ms per frame exceeds ${SERIF_OVER_MONO[key]}x monospace idle ${idleCpu[key].toFixed(2)}ms`);
     }
     checkFrameCpu('serif idle frame', serifCpu);
     // Pictures go to test-results/screenshots/ unless ATLAS_UPDATE_SCREENSHOTS=1
