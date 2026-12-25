@@ -1103,6 +1103,12 @@ dialog::backdrop {
   transition: border-color 0.15s, color 0.15s, background 0.15s;
   white-space: nowrap;
 }
+/* Floating over the full-screen map (css/globe.css): near-solid ground, no
+   blur to redo with every frame of sea. :where() keeps this as weak as the
+   base rule, so the hover, pressed and grouped states below still apply. */
+@media (min-width: 1100px) {
+  :where(body.atlas-full) .map-btn { background: rgba(9, 13, 28, 0.95); backdrop-filter: none; }
+}
 .map-btn:hover, .map-btn:focus-visible {
   border-color: var(--gold);
   color: var(--gold);
@@ -1182,6 +1188,21 @@ dialog::backdrop {
   z-index: 60;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* "A newer version is ready" (js/update-notice.js): the one message that
+   stays until it is answered. It sits above the map's control bars. */
+.toast.update-notice {
+  display: flex; align-items: center; gap: 8px;
+  bottom: 64px;
+  width: max-content; max-width: calc(100vw - 24px);
+  padding: 8px 10px 8px 16px;
+  pointer-events: auto;
+}
+/* In the stacked layout the control row is at the foot of the map: the
+   notice keeps to the window's edge, under it. */
+@media (max-width: 1099px) { .toast.update-notice { bottom: 14px; } }
+.update-notice > span { margin-right: 4px; }
+.update-notice .ghost-btn { flex: none; font-size: 0.78rem; padding: 6px 12px; }
+.update-notice .ghost-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 
 /* Place name routed into the sea beside its marker (js/map.js).

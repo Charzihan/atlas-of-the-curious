@@ -89,11 +89,18 @@ if (section && globeView) {
   document.body.classList.add("atlas-full");
   // While the atlas lies under the header, the full-screen atlas's header
   // floats clear over it; further down the page it keeps its solid ground.
+  // A browser that cannot tell when the atlas has scrolled away keeps the
+  // header solid throughout, rather than transparent over the whole page.
   if (typeof IntersectionObserver === "function") {
     new IntersectionObserver(([entry]) => {
       document.body.classList.toggle("header-over-atlas", entry.isIntersecting);
     }, { rootMargin: "0px 0px -90% 0px" }).observe(section);
-  }
+  } else document.body.classList.remove("header-over-atlas");
+
+  // The mark the Globe button leaves on the entry it pushes. It is good for
+  // this page load only: after a reload the entry behind belongs to another
+  // load of the page, and stepping back to it would load the page again.
+  const fromFlat = `${Date.now()}.${Math.floor(Math.random() * 1e9)}`;
 
   for (const button of buttons) {
     button.addEventListener("click", () => {
@@ -105,15 +112,19 @@ if (section && globeView) {
         // one is the flat page it came from.
         const from = location.href;
         try {
-          history.pushState({ atlasFromFlat: true }, "", location.pathname + location.search + "#/globe");
+          history.pushState({ atlasFromFlat: fromFlat }, "", location.pathname + location.search + "#/globe");
           window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: from, newURL: location.href }));
         } catch (error) { location.hash = "#/globe"; }
       } else if (isGlobeHash(location.hash)) {
-        if (history.state && history.state.atlasFromFlat) history.back();
+        // The switch is made here, not left to the hash: the entry stepped
+        // back to may hold anything (a stale link's hash, another filter's
+        // query string, in which case no hashchange fires at all).
+        setView("flat");
+        if (history.state && history.state.atlasFromFlat === fromFlat) history.back();
         else {
           const from = location.href;
           try {
-            history.replaceState(null, "", location.pathname + location.search + "#/");
+            history.replaceState(history.state, "", location.pathname + location.search + "#/");
             window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: from, newURL: location.href }));
           } catch (error) { location.hash = "#/"; }
         }
@@ -130,8 +141,16 @@ if (section && globeView) {
       return;
     }
     // Leaving a globe hash for the bare page (Back, or the flat switch).
-    const from = new URL(event.oldURL || location.href).hash;
+    let from = "";
+    try { from = new URL(event.oldURL || location.href).hash; } catch (error) { /* no old URL */ }
     if (isGlobeHash(from) && (!location.hash || location.hash === "#/")) setView("flat");
+  });
+  // Back or Forward between two entries whose query strings differ as well
+  // (the filter was changed on one of them) fires no hashchange: the view
+  // follows the entry arrived at all the same.
+  window.addEventListener("popstate", () => {
+    if (isGlobeHash(location.hash)) setView("globe");
+    else if (!location.hash || location.hash === "#/") setView("flat");
   });
 
   // "Skip the map" and the corner key's "field notes below" go to the notes'
@@ -273,4 +292,6 @@ if (section && globeView) {
   }
 
   if (isGlobeHash(location.hash)) setView("globe");
+  // js/app.js waits for this at load before it trusts the full-screen layout.
+  window.ATLAS_VIEWS_READY = true;
 }

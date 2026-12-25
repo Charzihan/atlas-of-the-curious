@@ -640,26 +640,38 @@
   }
   body.atlas-full .atlas-more:hover { text-decoration: underline; }
   body.atlas-full .atlas-more:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+  /* The floating controls lie over a map that moves, and a blurred backdrop
+     is worked out again with every frame of sea under it. They stand on
+     near-solid ground instead, which also keeps the characters underneath
+     from showing through the labels. (css/style.css does the same for
+     .map-btn, next to its base rule.) */
+  body.atlas-full :is(.atlas-foot, .view-switch, .motion-btn, .lod-switch, .turn-pad, .atlas-filter) {
+    background-color: rgba(9, 13, 28, 0.95);
+    backdrop-filter: none;
+  }
+  /* The floating header has no ground of its own: only the brand and the
+     search field take the pointer. Between and beside them a click belongs
+     to the map, where a short window carries Iceland's and Norway's rings. */
+  body.atlas-full.header-over-atlas .site-header { pointer-events: none; }
+  body.atlas-full.header-over-atlas .site-header :is(.brand, .search) { pointer-events: auto; }
+  /* A short window leaves the corner key less sea to lie on, and at its full
+     height it covers Rapa Nui's ring. It closes up, and the flat map's fixed
+     caption (the projection, which the map shows) steps aside; the globe's
+     readout of level and coordinates stays. */
+  @media (max-height: 760px) {
+    body.atlas-full .atlas-foot { bottom: 10px; padding-top: 8px; padding-bottom: 8px; }
+    body.atlas-full .atlas-foot-inner { gap: 5px; }
+    body.atlas-full .atlas-legend,
+    body.atlas-full .atlas-key { row-gap: 1px; }
+    body.atlas-full .atlas-scale.for-flat { display: none; }
+    body.atlas-full .atlas-more { padding-top: 5px; }
+  }
 }
 
-/* Without JavaScript there is no map to fill the window: the page falls back
-   to the intro band over the field notes' heading, the header on solid
-   ground, and the empty map frame, its tools and its key step aside. */
-@media (scripting: none) {
-  body.atlas-full.header-over-atlas .site-header {
-    position: sticky;
-    background: rgba(11, 16, 32, 0.85);
-    border-bottom-color: var(--line);
-    backdrop-filter: blur(10px);
-  }
-  body.atlas-full #text-atlas .atlas-frame { height: auto; }
-  body.atlas-full #text-atlas .map-viewport,
-  body.atlas-full #text-atlas .atlas-foot,
-  body.atlas-full #text-atlas .skip-link { display: none; }
-}
-@media (scripting: none) and (min-width: 1100px) {
-  body.atlas-full #text-atlas .atlas-overlay { display: grid; }
-}
+/* Without JavaScript there is no map to fill the window: css/noscript.css,
+   which index.html links from inside <noscript>, puts the page back in its
+   stacked reading order. When the scripts run but js/views.js does not, the
+   page drops both classes itself (js/app.js). */
 
 /* ---------- Forced colours (Windows contrast themes) ---------- */
 /* The map is a picture: its glyph colours are tuned for the dark ground, so

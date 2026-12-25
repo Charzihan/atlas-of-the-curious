@@ -13,12 +13,11 @@
 
    Every check is deterministic: no timing, no pixels beyond a 2px tolerance.
 
-   PENDING. Some checks describe behaviour the audit asked for that this
-   branch's application code does not have yet; other branches change it. Each
-   is listed in PENDING with the finding it comes from. A pending check that
-   fails is reported and does not fail the run; one that passes says so, and is
-   then ready to be taken off the list. `--strict` treats them like the rest —
-   that is how to run this once the branches are merged.
+   PENDING. A check may describe behaviour that a branch still to be merged
+   brings. Such a check is listed in PENDING with the finding it waits for: it
+   is reported when it fails and does not fail the run, and `--strict` treats
+   it like the rest. The list is empty now, so every check here is enforced;
+   an entry is taken off as soon as its check passes.
 
    Run: pnpm smoke:shell  (or: node scripts/checks/run-shell.mjs [--strict])
    About half a minute. Nothing here ships with the site. */
@@ -27,14 +26,10 @@ import { startServer, launchChromium, INSTALL_HINT } from "../browser-harness.mj
 
 const strict = process.argv.includes("--strict");
 
-// name → the audit finding whose fix makes it pass.
-const PENDING = new Map([
-  ["a malformed place or reader hash is ignored quietly", "correctness/malformed-hash-uncaught"],
-  ["closing a note leaves the place route", "ux-product/close-note-leaves-reading-mode"],
-  ["stepping to the next note moves the hash with it", "correctness/stale-place-hash-and-history"],
-  ["the full-screen class is in the markup, so nothing shifts when the scripts arrive",
-    "perf-load/atlas-full-class-late-cls"]
-]);
+// name → the audit finding whose fix makes it pass. Empty: all four checks
+// that once waited here (the malformed hash, the closed note's route, the
+// stepped note's hash, the full-screen class in the markup) are enforced.
+const PENDING = new Map();
 
 const BENIGN = /'frame-ancestors' is ignored when delivered via a <meta> element/;
 const TOL = 2; // px
@@ -225,6 +220,123 @@ await check("stepping to the next note moves the hash with it", async (expect) =
   return context;
 });
 
+// Counts Back presses until the page is left for the blank one before it.
+async function pressesToLeave(page, limit = 8) {
+  for (let n = 1; n <= limit; n++) {
+    await page.goBack({ waitUntil: "commit" }).catch(() => {});
+    await page.waitForTimeout(250);
+    if (page.url() === "about:blank") return n;
+  }
+  return Infinity;
+}
+
+await check("notes and the book, opened and closed, leave no Back press that does nothing", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
+  await page.goto("about:blank");
+  await page.goto(server.origin + "/#/", { waitUntil: "load" });
+  await page.waitForFunction(() => window.ATLAS_TEXT_READY === true && !!window.ATLAS_DIALOG && !!window.ATLAS_READER &&
+    !!document.querySelector(".map-marker"));
+  const before = await page.evaluate(() => history.length);
+  for (const place of DATA.places.slice(0, 3)) {
+    await page.evaluate((id) => { location.hash = "#/place/" + id; }, place.id);
+    await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+    await page.keyboard.press("ArrowRight"); // a note stepped to is closed the same way
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("place-dialog").open, null, { timeout: 5000 });
+    await page.waitForTimeout(200);
+  }
+  await page.click("#read-book-btn");
+  await page.waitForFunction(() => window.ATLAS_READER.isOpen(), null, { timeout: 5000 });
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.ATLAS_READER.isOpen(), null, { timeout: 5000 });
+  await page.waitForTimeout(200);
+  // Closing one note and opening the next in the same breath keeps the second.
+  const [a, b] = DATA.places;
+  await page.evaluate((id) => { location.hash = "#/place/" + id; }, a.id);
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  await page.evaluate((id) => {
+    document.getElementById("dialog-close").click();
+    location.hash = "#/place/" + id;
+  }, b.id);
+  await page.waitForTimeout(600);
+  const raced = await state(page);
+  expect(raced.dialog && raced.dialogId === b.id && raced.hash === `#/place/${b.id}`,
+    `a note opened straight after a close shows ${raced.dialogId} under ${raced.hash}`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  const s = await state(page);
+  expect(s.hash === "#/" && !s.dialog && !s.reader, `after the last close the page is at ${s.hash}`);
+  expect(s.history <= before + 1, `history grew from ${before} to ${s.history} entries`);
+  const presses = await pressesToLeave(page);
+  expect(presses === 1, `it takes ${presses} Back presses to leave the page (1 expected)`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("Back with a note open closes it, and a note from a shared link closes in place", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  await page.goto("about:blank");
+  await page.goto(server.origin + "/#/", { waitUntil: "load" });
+  await page.waitForFunction(() => window.ATLAS_TEXT_READY === true && !!window.ATLAS_DIALOG && !!window.ATLAS_READER &&
+    !!document.querySelector(".map-marker"));
+  await page.evaluate((id) => { location.hash = "#/place/" + id; }, first.id);
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  await page.goBack();
+  await page.waitForFunction(() => !document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  expect(page.url().endsWith("/#/"), `Back from a note went to ${page.url()}`);
+  // A shared link has no entry of this page behind it: Escape must not step out.
+  await page.goto("about:blank");
+  await page.goto(server.origin + `/#/place/${first.id}`, { waitUntil: "load" });
+  await page.waitForFunction(() => document.getElementById("place-dialog")?.open, null, { timeout: 10000 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  expect(page.url().endsWith("/#/"), `closing a shared note went to ${page.url()}`);
+  return context;
+});
+
+await check("the Flat button leaves an address that matches the filter on screen", async (expect) => {
+  // A search typed over the globe is kept by the entry the Flat button returns to.
+  const a = await open("/#/");
+  await a.page.click('[data-view-target="globe"]');
+  await a.page.fill("#search-input", "salt");
+  await a.page.waitForFunction(() => new URLSearchParams(location.search).get("q") === "salt", null, { timeout: 5000 });
+  await a.page.click('[data-view-target="flat"]');
+  await a.page.waitForTimeout(500);
+  const typed = await state(a.page);
+  const view = () => document.getElementById("text-atlas").dataset.view;
+  expect(await a.page.evaluate(view) === "flat", "the globe is still showing after Flat");
+  expect(typed.hash === "#/" && new URLSearchParams(typed.search).get("q") === "salt" && typed.query === "salt",
+    `the search box says "${typed.query}" under ${typed.search}${typed.hash}`);
+  expect(!a.errors.length, a.errors.join("; "));
+  await a.context.close();
+  // A search cleared over the globe does not come back.
+  const b = await open("/?q=salt#/");
+  await b.page.click('[data-view-target="globe"]');
+  await b.page.fill("#search-input", "");
+  await b.page.waitForFunction(() => !new URLSearchParams(location.search).has("q"), null, { timeout: 5000 });
+  await b.page.click('[data-view-target="flat"]');
+  await b.page.waitForTimeout(500);
+  const cleared = await state(b.page);
+  expect(await b.page.evaluate(view) === "flat", "the globe is still showing after Flat");
+  expect(cleared.hash === "#/" && !new URLSearchParams(cleared.search).has("q") && cleared.cards.length === DATA.places.length,
+    `${cleared.cards.length} cards under ${cleared.search}${cleared.hash}`);
+  expect(!b.errors.length, b.errors.join("; "));
+  await b.context.close();
+  // A stale link under the globe: Flat shows the flat map whatever the hash is.
+  const c = await open("/#/read/no-such-place");
+  await c.page.click('[data-view-target="globe"]');
+  await c.page.click('[data-view-target="flat"]');
+  await c.page.waitForTimeout(500);
+  expect(await c.page.evaluate(view) === "flat", "after a stale link, Flat left the globe showing");
+  expect(!c.errors.length, c.errors.join("; "));
+  return c.context;
+});
+
 /* ---------------------------------------------------------------------- *
  * The full-screen layout                                                 *
  * ---------------------------------------------------------------------- */
@@ -304,6 +416,34 @@ await check("at 1099x800 the switch and the control bar sit in toolbar rows arou
   return context;
 });
 
+// A short desktop window: the cover fit carries northern land up behind the
+// floating header and leaves little sea for the corner key.
+for (const [width, height] of [[1280, 600], [1366, 650], [1100, 600]]) {
+  await check(`at ${width}x${height} neither the floating header nor the corner key takes a ring's click`, async (expect) => {
+    const { context, page, errors } = await open("/", { width, height });
+    await page.waitForTimeout(600);
+    const covered = await page.evaluate(() => {
+      const out = [];
+      for (const marker of document.querySelectorAll(".map-marker")) {
+        const r = marker.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        if (!r.width || x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+        const top = document.elementFromPoint(x, y);
+        const chrome = top && top.closest(".site-header, .atlas-foot");
+        if (chrome) out.push(`${marker.dataset.placeId} at ${Math.round(x)},${Math.round(y)} is under .${chrome.className.split(" ")[0]}`);
+      }
+      return out;
+    });
+    expect(!covered.length, covered.join("; "));
+    // The header's own controls still work.
+    await page.click("#search-input");
+    expect(await page.evaluate(() => document.activeElement === document.getElementById("search-input")),
+      "a click on the search field did not focus it");
+    expect(!errors.length, errors.join("; "));
+    return context;
+  });
+}
+
 await check("the full-screen class is in the markup, so nothing shifts when the scripts arrive", async (expect) => {
   const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   expect(/<body[^>]*\bclass="[^"]*\batlas-full\b/.test(html), "index.html's <body> does not carry atlas-full");
@@ -320,6 +460,52 @@ await check("the full-screen class is in the markup, so nothing shifts when the 
   await page.waitForTimeout(1000);
   const shift = await page.evaluate(() => window.__shift);
   expect(shift < 0.05, `cumulative layout shift ${shift.toFixed(3)} at 1440x900 (limit 0.05)`);
+  return context;
+});
+
+// The other side of that: the classes are only true while js/views.js keeps
+// them so, and nothing does without scripts.
+const headerState = (page) => page.evaluate(() => {
+  const header = document.querySelector(".site-header");
+  const style = getComputedStyle(header);
+  const note = document.querySelector(".noscript");
+  return {
+    position: style.position, background: style.backgroundColor,
+    headerBottom: header.getBoundingClientRect().bottom,
+    noteTop: note ? note.getBoundingClientRect().top : null,
+    frame: document.querySelector(".atlas-frame").getBoundingClientRect().height
+  };
+});
+
+await check("if js/views.js never runs, the header goes back to solid ground", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  await page.route("**/js/views.js", (route) => route.abort());
+  await page.goto(server.origin + "/", { waitUntil: "load" });
+  await page.waitForFunction(() => !!document.querySelector("#grid .card"), null, { timeout: 10000 });
+  await page.evaluate(() => document.querySelector("#grid .card").scrollIntoView({ behavior: "instant", block: "start" }));
+  await page.waitForTimeout(400);
+  const h = await headerState(page);
+  expect(h.position !== "fixed" && h.background !== "rgba(0, 0, 0, 0)",
+    `over the field notes the header is ${h.position} on ${h.background}`);
+  return context;
+});
+
+await check("without JavaScript the header is solid and the notice sits below it", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, javaScriptEnabled: false, serviceWorkers: "block" });
+  const page = await context.newPage();
+  // As a browser that does not know the `scripting` media feature sees it.
+  await page.route("**/css/*.css", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/\(scripting: none\)/g, "(width: 1px)") });
+  });
+  await page.goto(server.origin + "/", { waitUntil: "load" });
+  await page.waitForTimeout(400);
+  const h = await headerState(page);
+  expect(h.position !== "fixed" && h.background !== "rgba(0, 0, 0, 0)", `the header is ${h.position} on ${h.background}`);
+  expect(h.noteTop !== null && h.noteTop >= h.headerBottom - TOL,
+    `the notice starts at ${h.noteTop}px, under a header that ends at ${h.headerBottom}px`);
+  expect(h.frame < 450, `the empty map frame is ${Math.round(h.frame)}px tall`);
   return context;
 });
 

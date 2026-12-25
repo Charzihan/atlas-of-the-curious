@@ -60,15 +60,92 @@
   }
   // replaceState fires no hashchange, and the map, the globe and the view
   // switch all follow that event: `announce` tells them the route has moved.
-  function replaceHash(hash, announce) {
-    if (location.hash === hash) return;
+  // `entryState` replaces the entry's state; left out, the state is kept.
+  function replaceHash(hash, announce, entryState) {
+    if (location.hash === hash && entryState === undefined) return;
     var oldURL = location.href;
-    try { history.replaceState(history.state, "", location.pathname + location.search + hash); }
+    var next = entryState === undefined ? history.state : entryState;
+    try { history.replaceState(next, "", location.pathname + location.search + hash); }
     catch (e) { return; /* file:// — the URL just lags */ }
+    if (oldURL === location.href) return;
     if (announce && typeof window.HashChangeEvent === "function") {
       window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: oldURL, newURL: location.href }));
     } else syncTitle();
   }
+
+  // --- History entries -------------------------------------------------
+  // Opening a note or the field guide is a navigation (a link, or a hash set
+  // by either map), so it adds an entry and Back closes it. Closing from the
+  // page must not leave that entry behind as a second copy of the page under
+  // it: five notes opened and closed would be five Back presses that do
+  // nothing. So each entry is stamped when its hashchange arrives, and an
+  // entry that opened a note over this page's own view is marked with where
+  // it came from. Closing such a note first rewrites its entry to the base
+  // route, so the address, the title and both maps are right at once, and
+  // then steps back onto the entry it came from, which has the same address.
+  // A note reached any other way (a shared link, a reload, a typed address)
+  // has no such entry behind it and is only rewritten.
+  var NOTE_HASH = /^#\/(?:place|read)\//;
+  var entryToken = Date.now() + "." + Math.floor(Math.random() * 1e9); // marks last one page load
+  var backPending = false; // a step back made here has not landed yet
+  var backTimer = 0;
+  var reopenHash = null;   // a note opened while that step was on its way
+  function plainHash(hash) { return hash && hash !== "#" ? hash : "#/"; }
+  function ownState() {
+    var st = history.state;
+    return st && typeof st === "object" ? st : null;
+  }
+  function stampEntry(event) {
+    var st = history.state;
+    if (st !== null && typeof st !== "object") return;       // not this page's
+    if (st && st.atlasSeen) return;                            // an entry returned to
+    // Two quick navigations deliver the first one's event late, when the
+    // second entry is already current: that entry waits for its own event.
+    if (event && event.newURL && event.newURL !== location.href) return;
+    var next = {};
+    if (st) for (var k in st) if (Object.prototype.hasOwnProperty.call(st, k)) next[k] = st[k];
+    next.atlasSeen = true;
+    var from = null;
+    try { from = event && event.oldURL ? new URL(event.oldURL).hash : null; } catch (e) { from = null; }
+    if (from !== null && NOTE_HASH.test(location.hash || "") && !NOTE_HASH.test(from)) {
+      next.atlasNote = entryToken;
+      next.atlasFrom = plainHash(from);
+    }
+    try { history.replaceState(next, "", location.href); } catch (e) { /* file:// */ }
+  }
+  // Leaves a note's route for `base`, the view underneath.
+  function leaveNoteRoute(base, announce) {
+    var st = ownState();
+    if (!st || st.atlasNote !== entryToken || st.atlasFrom !== base) {
+      replaceHash(base, announce);
+      return;
+    }
+    replaceHash(base, announce, { atlasSeen: true, atlasSpent: true });
+    backPending = true;
+    reopenHash = null;
+    clearTimeout(backTimer);
+    backTimer = setTimeout(function () { backPending = false; reopenHash = null; }, 2000);
+    try { history.back(); } catch (e) { backPending = false; }
+  }
+  // The entry stepped back onto comes with the scroll position it was left
+  // at, and the browser would glide the page there after the close, undoing
+  // any scroll made since. Entries the visitor has acted on (every entry a
+  // note can be opened from) therefore keep the scroll where it is on a
+  // Back within the page; leaving the page hands the entry back, so a
+  // reload or a return from another page still restores it.
+  function setScrollRestoration(mode) {
+    try { if ("scrollRestoration" in history) history.scrollRestoration = mode; } catch (e) { /* sandboxed */ }
+  }
+  ["pointerdown", "keydown"].forEach(function (type) {
+    document.addEventListener(type, function () { setScrollRestoration("manual"); }, true);
+  });
+  window.addEventListener("pagehide", function () { setScrollRestoration("auto"); });
+  // js/reader.js leaves its own route when the book is closed from inside.
+  // Where the entry cannot be rewritten (file://) it navigates, as it did.
+  window.ATLAS_LEAVE_NOTE = function (base) {
+    leaveNoteRoute(base, false);
+    if (NOTE_HASH.test(location.hash || "")) location.hash = base;
+  };
 
   // The tab's title follows the route, so history, bookmarks and a row of
   // tabs tell one note from another. The bare page keeps the title it was
@@ -1431,7 +1508,7 @@
   // the story it was reading for that note. A close that route() made itself
   // has already left, and finds nothing to do here.
   function leavePlaceRoute() {
-    if (!dialog.open && /^#\/place\//.test(location.hash || "")) replaceHash(baseHash(), true);
+    if (!dialog.open && /^#\/place\//.test(location.hash || "")) leaveNoteRoute(baseHash(), true);
   }
 
   function stepDialog(dir) {
@@ -1509,6 +1586,9 @@
     try { return decodeURIComponent(part); } catch (e) { return null; }
   }
   function route() {
+    // A note opened while a close's step back is still on its way would be
+    // closed again when that step lands: remember it (see "popstate" below).
+    if (backPending && NOTE_HASH.test(location.hash || "")) reopenHash = location.hash;
     var r = /^#\/read\/(.+)$/.exec(location.hash);
     if (r && RDR) {
       var rid = decodeId(r[1]);
@@ -1523,7 +1603,9 @@
     if (m) {
       var id = decodeId(m[1]);
       if (placesById.has(id)) {
-        openDialog(id);
+        // Already showing: a traversal is announced twice (popstate, then
+        // hashchange), and the second must not lay the note out again.
+        if (!(dialog.open && dialogPlaceId() === id)) openDialog(id);
         return;
       }
     }
@@ -1679,7 +1761,28 @@
     leavePlaceRoute();
   });
 
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", function (event) {
+    stampEntry(event);
+    route();
+  });
+  // Back and Forward. Two entries can differ in their query string as well as
+  // their hash (the filter rewrites only the entry it is changed on), and a
+  // browser then fires no hashchange at all, so the route is read here too.
+  // The filter on screen is the truth: the entry arrived at takes it, instead
+  // of bringing back a search that was cleared or dropping one that is shown.
+  window.addEventListener("popstate", function () {
+    if (backPending && !NOTE_HASH.test(location.hash || "")) {
+      // The step back after a close has landed.
+      backPending = false;
+      clearTimeout(backTimer);
+      var again = reopenHash;
+      reopenHash = null;
+      if (again) location.hash = again; // a note opened meanwhile stays open
+    }
+    syncStateToUrl();
+    route();
+    syncTitle();
+  });
 
   // --- Grid interaction: hover anchor + expand in place -------------------
   // The pointer's last card is remembered (not cleared on mouseleave): a chip
@@ -1814,9 +1917,24 @@
   renderChips();
   renderDaily();
   render();
+  stampEntry(null);
   route();
   syncTitle();
+  // The full-screen classes are in index.html's markup, and js/views.js is
+  // what keeps them true: it places the tools and returns the header to solid
+  // ground once the atlas has scrolled away. If that module never ran (its
+  // fetch failed, or it threw on the way), the header would stay fixed and
+  // transparent over the whole page, so the page goes back to the stacked
+  // layout, which needs nothing from it.
+  var checkViews = function () {
+    if (window.ATLAS_VIEWS_READY === true) return;
+    document.body.classList.remove("atlas-full", "header-over-atlas");
+  };
+  if (document.readyState === "complete") setTimeout(checkViews, 0);
+  else window.addEventListener("load", checkViews);
+
   // Service worker (offline cache). Only on http(s) — file:// can't register.
+  // js/update-notice.js says when a newer worker has taken over this page.
   // Register at (or after) load so the page's own resources are served first.
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
     var regSw = function () {
