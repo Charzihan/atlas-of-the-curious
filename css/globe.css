@@ -643,3 +643,21 @@
 @media (scripting: none) and (min-width: 1100px) {
   body.atlas-full #text-atlas .atlas-overlay { display: grid; }
 }
+
+/* ---------- Forced colours (Windows contrast themes) ---------- */
+/* The map is a picture: its glyph colours are tuned for the dark ground, so
+   the viewport keeps its own palette (and the controls floating inside it
+   theirs) instead of landing on the system's canvas colour. Everything else
+   takes the system colours, where a pressed or selected control would look
+   like any other: those say so in the system's highlight pair. */
+@media (forced-colors: active) {
+  .map-viewport { forced-color-adjust: none; background-color: #0b1020; }
+  .map-toolbar :is(.view-btn, .map-btn, .motion-btn)[aria-pressed="true"],
+  .chip.active {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  .map-toolbar .map-btn:disabled, .ghost-btn:disabled { color: GrayText; border-color: GrayText; }
+}
