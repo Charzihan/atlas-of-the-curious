@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { createMapArtEngine, flowPreparationCount } from '../../js/map-art.js';
 import { readFontRoles, readFontFamily, readMapStoryFamily } from '../../js/text.js';
-import { InkPaletteCache } from '../../earthxt/ink-palette.js';
+import { InkPaletteCache, scheduleMeasurement } from '../../earthxt/ink-palette.js';
 import { TextRenderer } from '../../earthxt/renderer.js';
 import { PlaceLayer } from '../../earthxt/place-layer.js';
 import { globePlaces } from '../../earthxt/places.js';
@@ -110,6 +110,67 @@ test('idle preparation respects the available slice and unavailable palettes are
   assert.match((await failed.prepare(fonts.serif, 8, 11, 1)).reason, /no canvas/);
 });
 
+test('a globe that leaves no idle time still gets its palette: timed-out idle callbacks measure one slice', async () => {
+  const previous = globalThis.requestIdleCallback, idle = [];
+  globalThis.requestIdleCallback = (callback, options) => idle.push({ callback, options });
+  try {
+    const request = { family: fonts.serif, charW: 8, lineH: 12, size: 12, dpr: 1, cols: 1, rows: 1 };
+    const busy = { didTimeout: true, timeRemaining: () => 0 };
+    // The engine's own scheduling never measures on an expired deadline.
+    const starved = createMapArtEngine(), tasks = [];
+    starved.paletteAsync({ ...request, lineH: 13 }, task => tasks.push(task));
+    let before = inkReads;
+    for (let turn = 0; turn < 50; turn++) tasks.shift()(busy);
+    assert.equal(inkReads, before, 'without a granted slice a saturated page starves the palette');
+    // The globe's scheduling sets a timeout and grants each late callback a slice.
+    const pending = createMapArtEngine().paletteAsync(request, scheduleMeasurement);
+    let settled = false, turns = 0;
+    pending.then(() => { settled = true; });
+    before = inkReads;
+    assert.equal(idle.length, 1);
+    assert.equal(inkReads, before, 'still nothing is measured in the calling task');
+    while (!settled) {
+      assert.ok(idle.length === 1 && turns++ < 5000, 'one pending callback at a time, and an end');
+      const { callback, options } = idle.shift();
+      assert.ok(options.timeout > 0 && options.timeout <= 200, 'the idle request carries a short timeout');
+      const start = performance.now();
+      callback(busy);
+      assert.ok(performance.now() - start < 50, 'a forced slice is short');
+      await Promise.resolve();
+    }
+    assert.ok(inkReads > before);
+    const palette = await pending;
+    assert.equal(palette.usable, true);
+    assert.deepEqual(createMapArtEngine().palette(request), palette, 'forced slices measure the same palette');
+    // With idle time to spare the real deadline is passed through untouched.
+    const spare = { didTimeout: false, timeRemaining: () => 40 };
+    let seen;
+    scheduleMeasurement(deadline => { seen = deadline; });
+    idle.shift().callback(spare);
+    assert.equal(seen, spare);
+  } finally { if (previous === undefined) delete globalThis.requestIdleCallback; else globalThis.requestIdleCallback = previous; }
+});
+
+test('the palette cache keeps the six most recently prepared sizes, however many a resize walks through', async () => {
+  let builds = 0;
+  const cache = new InkPaletteCache(async () => { builds++; return { usable: false, reason: 'stub' }; });
+  const first = cache.prepare(fonts.serif, 8, 11, 2);
+  for (let step = 0; step < 100; step++) {
+    cache.prepare(fonts.serif, 8 + step / 16, 11 + step / 16, 2);
+    if (step % 4 === 0) cache.prepare(fonts.serif, 8, 11, 2); // a size that keeps being asked for
+  }
+  assert.equal(cache.entries.size, 6);
+  assert.equal(cache.prepare(fonts.serif, 8, 11, 2), first, 'a size prepared again and again is never dropped');
+  assert.ok(cache.get(fonts.serif, 8 + 99 / 16, 11 + 99 / 16, 2), 'the newest size is kept');
+  assert.equal(cache.get(fonts.serif, 8 + 50 / 16, 11 + 50 / 16, 2), undefined, 'sizes passed through are dropped');
+  assert.equal((await first).status, 'unavailable');
+  await new Promise(resolve => setTimeout(resolve)); // every build started above has run
+  const before = builds;
+  await cache.prepare(fonts.serif, 8 + 50 / 16, 11 + 50 / 16, 2);
+  assert.equal(builds, before + 1, 'a dropped size is measured again if it comes back');
+  assert.equal(cache.entries.size, 6);
+});
+
 test('standalone bundle executes the same lazy palette without workers or network', async () => {
   const bundled = runInNewContext(await bundleEarthxt('ink-palette.js'), {
     OffscreenCanvas: InkCanvas, Intl, performance, setTimeout: callback => queueMicrotask(callback)
@@ -153,8 +214,63 @@ function recorder(nativeSpacing, inkHeight) {
   renderer.places = new PlaceLayer(new Node(), new Node(), places, roles, new Map(places.map(place => [place.category, '#abcdef'])));
   renderer.places.resize(1000, 800);
   renderer.resize(1000, 800);
+  // One mark per cell is the reference raster; the row-run test below turns
+  // runs back on and checks them against it.
+  renderer.rowRuns = false;
   return { renderer, marks };
 }
+
+test('row runs paint the same glyphs on the same cells as the cell-by-cell path, mono and Serif', async () => {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: tag => tag === 'canvas' ? new InkCanvas() : new Node() };
+  try {
+    const { renderer, marks } = recorder(true, 8);
+    const { cache, finish } = scheduledEngine();
+    renderer.palettes = cache;
+    const camera = { latitude: 18, longitude: 15, distance: 2.05 }, level = LEVELS[2];
+    const entry = await finish(renderer.preparePalette(level));
+    assert.equal(entry.runs, true, 'the palette widths were checked against the canvas advance');
+    const ramp = new Map(entry.palette.ramp.map(glyph => [glyph.glyph, glyph]));
+    for (const serif of [false, true]) {
+      const options = { labels: true, grid: true, animateOcean: true, time: 1900, serif };
+      const cells = renderer.draw(camera, level, geography, options), reference = structuredClone(marks);
+      assert.equal(cells.rowRuns, false);
+      assert.equal(cells.textCalls, cells.visibleGlyphs);
+      renderer.rowRuns = true;
+      if (!serif) {
+        assert.equal(renderer.draw(camera, level, geography, options).rowRuns, false, 'no measured advance yet: mono stays cell by cell');
+        assert.deepEqual(marks, reference);
+        const before = measurements;
+        renderer.prepareRuns(level);
+        assert.ok(measurements > before);
+        renderer.prepareRuns(level);
+      }
+      const measured = measurements;
+      const result = renderer.draw(camera, level, geography, options);
+      assert.equal(measurements, measured, 'a frame measures nothing');
+      assert.equal(result.rowRuns, true);
+      assert.equal(result.visibleGlyphs, cells.visibleGlyphs);
+      assert.ok(result.textCalls < cells.textCalls / 2, `${result.textCalls} runs for ${cells.textCalls} cells`);
+      const { cellWidth } = renderer.grid, expanded = [];
+      for (const mark of marks.slice(0, result.textCalls)) {
+        const glyphs = [...mark.text], advance = serif ? ramp.get(glyphs[0]).width : 6;
+        if (glyphs.length > 1) assert.equal(mark.spacing, `${cellWidth - advance}px`, 'the canvas spaces a run to the cell pitch');
+        if (serif) assert.ok(glyphs.every(glyph => glyph === glyphs[0]), 'a Serif run repeats one measured glyph');
+        // The reference centres mono glyphs on the cell and starts Serif
+        // glyphs half their width before it; runs always start at the left.
+        glyphs.forEach((text, k) => expanded.push({ ...mark, text, x: mark.x + k * cellWidth + (serif ? 0 : advance / 2) }));
+      }
+      assert.equal(expanded.length, cells.visibleGlyphs);
+      for (let i = 0; i < expanded.length; i++) {
+        const run = expanded[i], cell = reference[i];
+        assert.ok(run.text === cell.text && run.y === cell.y && run.color === cell.color && run.font === cell.font && Math.abs(run.x - cell.x) < 1e-9,
+          `cell ${i}: ${JSON.stringify(run)} / ${JSON.stringify(cell)}`);
+      }
+      assert.deepEqual(marks.slice(result.textCalls), reference.slice(cells.textCalls), 'names, markers and place labels are untouched');
+      renderer.rowRuns = false;
+    }
+  } finally { if (previous === undefined) delete globalThis.document; else globalThis.document = previous; }
+});
 
 for (const nativeSpacing of [false, true]) test(`only raster glyphs change; all names and markers hold their pixels (spacing API ${nativeSpacing})`, async () => {
   const previous = globalThis.document;

@@ -67,7 +67,23 @@ try {
     await page.waitForFunction(() => EARTHXT_DEBUG.snapshot().lod === 2 && !document.getElementById('globe-place-card').hidden);
     assert.equal(await page.evaluate(() => document.getElementById('place-dialog').open), false);
     const state = await page.evaluate(() => EARTHXT_DEBUG.snapshot());
-    assert.ok(Math.abs(state.latitude + 19.917) < 0.001 && Math.abs(state.longitude + 67.846) < 0.001);
+    // The camera is on the place, give or take the lift that makes room for
+    // its card on a phone's small stage.
+    assert.ok(Math.abs(state.latitude + 19.917) < (viewport.width < 700 ? 6 : 0.001) && Math.abs(state.longitude + 67.846) < 0.001);
+    // The card never covers the ring it describes, and stays whole on the stage.
+    const cardFit = () => page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const card = rect('#globe-place-card'), ring = rect('.globe-marker[data-id="salar-de-uyuni"]'), stage = rect('#globe-stage'), link = rect('#globe-place-card .map-card-cta');
+      const x = ring.left + ring.width / 2, y = ring.top + ring.height / 2;
+      return { covered: x + 7 > card.left && x - 7 < card.right && y + 7 > card.top && y - 7 < card.bottom,
+        whole: card.left >= stage.left && card.right <= stage.right && card.top >= stage.top && card.bottom <= stage.bottom && link.bottom <= card.bottom };
+    });
+    await page.waitForFunction(() => {
+      const card = document.getElementById('globe-place-card').getBoundingClientRect(), ring = document.querySelector('.globe-marker[data-id="salar-de-uyuni"]').getBoundingClientRect();
+      const y = ring.top + ring.height / 2;
+      return y + 7 <= card.top || y - 7 >= card.bottom || ring.left + ring.width / 2 + 7 <= card.left || ring.left + ring.width / 2 - 7 >= card.right;
+    }).catch(() => {});
+    assert.deepEqual(await cardFit(), { covered: false, whole: true }, `the place card clears its ring at ${viewport.width}x${viewport.height}`);
     // A globe marker opens the same field note, over the globe.
     const marker = page.locator('.globe-marker[data-id="salar-de-uyuni"]');
     await marker.focus();
@@ -142,8 +158,142 @@ try {
     assert.ok(await roomy());
     await context.close();
   }
+  // A globe nobody can see draws nothing. Motion is left on here, so the
+  // globe turns by itself whenever it is in view.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    // Count every animation frame the page asks for, whoever asks.
+    await page.addInitScript(() => {
+      const request = window.requestAnimationFrame.bind(window);
+      window.RAF_REQUESTS = 0;
+      window.requestAnimationFrame = callback => { window.RAF_REQUESTS++; return request(callback); };
+    });
+    const frame = () => page.evaluate(() => EARTHXT_DEBUG.snapshot().frameNumber);
+    const turning = async why => {
+      const from = await frame();
+      await page.waitForFunction(n => EARTHXT_DEBUG.snapshot().frameNumber >= n + 3, from, { timeout: 10000 }).catch(() => assert.fail(why));
+    };
+    const resting = async why => {
+      await page.waitForTimeout(250); // observers report asynchronously
+      const from = await frame();
+      await page.waitForTimeout(700);
+      assert.equal(await frame(), from, why);
+    };
+    await page.goto(`${server.origin}/#/globe`);
+    await page.waitForFunction(() => window.EARTHXT_DEBUG?.snapshot().visibleGlyphs > 500);
+    assert.equal(await page.evaluate(() => EARTHXT_DEBUG.snapshot().autoRotate), true);
+    await turning('the globe turns while it is in view');
+    // Its accessible name holds still while it turns.
+    const names = new Set();
+    for (let sample = 0; sample < 4; sample++) { names.add(await page.locator('#globe').getAttribute('aria-label')); await page.waitForTimeout(350); }
+    assert.deepEqual([...names], ['Text globe, Earth, planet detail, turning.']);
+    // Down among the cards, past the last of the stage.
+    await page.evaluate(() => scrollTo(0, document.getElementById('globe-stage').getBoundingClientRect().bottom + scrollY + 40));
+    assert.ok(await page.evaluate(() => document.getElementById('globe-stage').getBoundingClientRect().bottom < 0));
+    await resting('a globe scrolled out of view draws nothing');
+    await page.evaluate(() => scrollTo(0, 0));
+    await turning('the globe turns again when scrolled back into view');
+    // Under the field guide, an opaque full-page reader.
+    await page.evaluate(() => { location.hash = '#/read/istanbul'; });
+    await page.waitForFunction(() => document.body.classList.contains('is-reading'));
+    await resting('a globe under the field guide draws nothing');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.body.classList.contains('is-reading'));
+    await turning('the globe turns again when the field guide closes');
+    // Under a field note.
+    await page.evaluate(() => { location.hash = '#/place/istanbul'; });
+    await page.waitForFunction(() => document.getElementById('place-dialog').open);
+    await resting('a globe under a field note draws nothing');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('place-dialog').open);
+    await turning('the globe turns again when the field note closes');
+    // A still globe is not redrawn at every step of a page scroll: at most
+    // once when the header's shadow on it comes to rest.
+    await page.locator('#motion-toggle').click();
+    await page.waitForTimeout(400);
+    const still = await frame();
+    // One scroll step per frame, from inside the page, so the steps cannot
+    // drift apart on a busy machine.
+    const steps = await page.evaluate(async () => {
+      let events = 0;
+      const count = () => events++;
+      addEventListener('scroll', count);
+      for (let step = 0; step < 20; step++) { scrollBy({ top: 12, behavior: 'instant' }); await new Promise(resolve => requestAnimationFrame(resolve)); }
+      removeEventListener('scroll', count);
+      return events;
+    });
+    assert.ok(steps >= 10 && await page.evaluate(() => scrollY) >= 200, 'the page scrolled step by step');
+    await page.waitForTimeout(400);
+    assert.ok(await frame() - still <= 2, `a still globe redrew ${await frame() - still} times across ${steps} scroll steps`);
+    // The loop sleeps when nothing changes. With all motion paused a globe in
+    // full view asks for no animation frame at all...
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await page.waitForTimeout(600);
+    const idle = () => page.evaluate(async () => {
+      const requests = RAF_REQUESTS, frames = EARTHXT_DEBUG.snapshot().frameNumber;
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      return { requests: RAF_REQUESTS - requests, frames: EARTHXT_DEBUG.snapshot().frameNumber - frames };
+    });
+    assert.deepEqual(await idle(), { requests: 0, frames: 0 }, 'a paused globe schedules and draws nothing');
+    // ...and wakes for one frame when asked.
+    await page.locator('#globe').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(n => EARTHXT_DEBUG.snapshot().frameNumber > n, await frame() - 1);
+    // At rest the name says where the globe is centred.
+    await page.waitForFunction(() => /^Text globe, Earth, planet detail, centered at [\d.]+° [NS]\s+[\d.]+° [EW]\.$/.test(document.getElementById('globe').getAttribute('aria-label')));
+    // With motion running but rotation off, only the ocean's shimmer wakes
+    // it: a frame every 900 ms, not sixty empty ones a second.
+    await page.locator('#motion-toggle').click();
+    await page.locator('#rotate-toggle').click();
+    assert.equal(await page.evaluate(() => EARTHXT_DEBUG.snapshot().autoRotate), false);
+    await page.waitForTimeout(300);
+    const shimmer = await idle();
+    assert.ok(shimmer.frames >= 1 && shimmer.frames <= 4 && shimmer.requests <= 6, `a resting globe shimmers at its own pace: ${JSON.stringify(shimmer)}`);
+    await context.close();
+  }
+  // Without its map data the atlas's globe shows no invented planet: a plain
+  // notice, a retry that works, and the way back to the flat map.
+  {
+    // No service worker here: once active it would answer the retry from its
+    // cache, past the failing route.
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    let failing = true;
+    await page.route('**/earthxt/data/world.bin', route => failing ? route.fulfill({ status: 503, body: '' }) : route.continue());
+    await page.goto(`${server.origin}/#/globe`);
+    const notice = page.locator('#data-error');
+    await notice.waitFor({ state: 'visible' });
+    assert.equal((await notice.innerText()).replace(/\s+/g, ' ').trim(), 'The globe’s map data could not load. Try again or go back to the flat map.');
+    assert.ok(await page.locator('#loading').isHidden());
+    assert.equal(await page.evaluate(() => window.EARTHXT_DEBUG), undefined, 'nothing is drawn without real geography');
+    assert.equal(await page.evaluate(() => {
+      const canvas = document.getElementById('globe');
+      return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(value => value);
+    }), false, 'the canvas stays empty');
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await page.waitForFunction(() => !document.querySelector('#data-error button').disabled);
+    assert.ok(await notice.isVisible(), 'a failed retry keeps the notice');
+    failing = false;
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await page.waitForFunction(() => window.EARTHXT_DEBUG?.snapshot().visibleGlyphs > 500);
+    assert.ok(await notice.isHidden());
+    const loaded = await page.evaluate(() => EARTHXT_DEBUG.snapshot());
+    assert.equal(loaded.source, 'earth');
+    assert.equal(loaded.countryCount, 242);
+    assert.ok(loaded.visibleMarkers > 0);
+    // The other way out: the notice's link returns to the flat map.
+    failing = true;
+    await page.reload();
+    await notice.waitFor({ state: 'visible' });
+    await notice.getByRole('link', { name: 'flat map' }).click();
+    await page.waitForFunction(() => document.getElementById('text-atlas').dataset.view === 'flat');
+    await context.close();
+  }
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, dialog and marker links, old-URL redirect, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
+  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, a steady canvas name, dialog and marker links, place card clear of its ring, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
 } catch (error) {
   console.error(`Globe navigation smoke failed: ${error.message}`);
   process.exitCode = 1;

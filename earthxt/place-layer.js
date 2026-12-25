@@ -6,16 +6,26 @@ import { createPlaceRouter, projectPlaces } from './places.js';
 import { categoryGlyph } from '../js/category-colors.js';
 
 const MAX_LEADER = 80;
+// The place card keeps this far from the stage's edge, and from its ring's
+// centre when it sits beside it or under/over it.
+const CARD_EDGE = 8, CARD_BESIDE = 18, CARD_ABOVE = 14;
+// Move a marker button, writing its style only when the position changed.
+function place(node, transform) {
+  if (node.placedAt === transform) return;
+  node.placedAt = transform;
+  node.style.transform = transform;
+}
 
 export class PlaceLayer {
   constructor(stage, layer, places, roles, colors, { standalone = false, onInspect = () => {},
-    placeHref = id => `../#/place/${encodeURIComponent(id)}`, onCluster = null } = {}) {
+    placeHref = id => `../#/place/${encodeURIComponent(id)}`, onCluster = null, onCrowded = null, spacedText = false } = {}) {
     this.placeHref = placeHref;
     this.ringFont = roles['map-label'].font.replace(/[\d.]+px/, '8px');
     this.categoryLabels = new Map((globalThis.ATLAS_DATA?.categories || []).map(category => [category.id, category.label]));
     this.onCluster = onCluster;
     this.clusterByKey = new Map();
     this.onInspect = onInspect;
+    this.onCrowded = onCrowded;
     this.clustered = new Set();
     this.dimmed = new Set();
     const view = stage.ownerDocument?.defaultView;
@@ -42,9 +52,11 @@ export class PlaceLayer {
     this.plans = new Map();
     // The fallback canvas path uses cached prefix advances, including tracking
     // once. Possible whole-word lines are finite and prepared before animation.
+    // A canvas that spaces letters itself (`spacedText`: ctx.letterSpacing,
+    // which draw checks again) never reads them, and skips this work.
     const role = roles['map-label'];
     for (const place of places) {
-      const words = place.name.toUpperCase().split(/\s+/);
+      const words = spacedText ? [] : place.name.toUpperCase().split(/\s+/);
       for (let start = 0; start < words.length; start++) for (let end = start + 1; end <= words.length; end++) {
         const text = words.slice(start, end).join(' ');
         if (this.plans.has(text)) continue;
@@ -151,9 +163,27 @@ export class PlaceLayer {
     this.parts.tag.textContent = fit.lines.join('\n');
     this.parts.cta.textContent = fit.cta;
     if (!this.standalone) this.parts.cta.href = this.placeHref(id);
+    // A stage too small to hold the whole card beside, under or over a ring
+    // at its centre (a phone's) gets the card without its tagline; the field
+    // note has it. Decided by stage size, so it holds from ring to ring.
+    this.parts.tag.hidden = false;
     this.card.hidden = false;
-    // One layout read on inspection/resize; moving frames only write position.
+    // Layout is read on inspection/resize only; moving frames write position.
     this.cardSize = { width: this.card.offsetWidth, height: this.card.offsetHeight };
+    const { width, height } = this.cardSize;
+    if (this.size && (height + 2 * CARD_EDGE > this.size.height
+      || (width + CARD_BESIDE + CARD_EDGE > this.size.width / 2 && height + CARD_ABOVE + CARD_EDGE > this.size.height / 2))) {
+      this.parts.tag.hidden = true;
+      this.cardSize = { width: this.card.offsetWidth, height: this.card.offsetHeight };
+    }
+    // Still no room clear of the ring: ask for the globe to be lifted until
+    // the card fits under it (the app turns the camera; the next frame's
+    // positionCard then finds the room).
+    const marker = this.markers.find(point => point.id === id && point.visible);
+    if (marker && this.size && this.onCrowded && !this.cardPlace(marker).clear) {
+      const lift = marker.y - (this.size.height - CARD_EDGE - this.cardSize.height - CARD_ABOVE);
+      if (lift > 0 && marker.y - lift >= 24) this.onCrowded(lift + 1);
+    }
     this.positionCard();
   }
   scheduleHide() {
@@ -176,16 +206,31 @@ export class PlaceLayer {
     this.activeId = null;
     this.card.hidden = true;
   }
+  /** Where the card goes for a ring: beside it (right, then left), else under
+   * or over it, wherever the whole card fits the stage clear of the ring.
+   * With no such place it takes the roomier of under and over, pushed back
+   * inside the stage; `clear` says whether the ring stays uncovered. */
+  cardPlace(marker) {
+    const { width, height } = this.cardSize, stage = this.size;
+    const maxX = stage.width - width - CARD_EDGE, maxY = stage.height - height - CARD_EDGE;
+    const clampX = x => Math.max(CARD_EDGE, Math.min(maxX, x)), clampY = y => Math.max(CARD_EDGE, Math.min(maxY, y));
+    const besideY = clampY(marker.y - height / 2), stackedX = clampX(marker.x - width / 2);
+    const right = marker.x + CARD_BESIDE, left = marker.x - CARD_BESIDE - width;
+    const under = marker.y + CARD_ABOVE, over = marker.y - CARD_ABOVE - height;
+    if (maxY >= CARD_EDGE && right <= maxX) return { side: 'right', x: right, y: besideY, clear: true };
+    if (maxY >= CARD_EDGE && left >= CARD_EDGE) return { side: 'left', x: left, y: besideY, clear: true };
+    if (maxX >= CARD_EDGE && under <= maxY) return { side: 'under', x: stackedX, y: under, clear: true };
+    if (maxX >= CARD_EDGE && over >= CARD_EDGE) return { side: 'over', x: stackedX, y: over, clear: true };
+    const below = stage.height - marker.y >= marker.y;
+    return { side: below ? 'under' : 'over', x: stackedX, y: clampY(below ? under : over), clear: false };
+  }
   positionCard() {
     if (!this.activeId || !this.cardSize || !this.size) return;
     const marker = this.markers.find(point => point.id === this.activeId && point.visible);
     if (!marker) { this.hide(); return; }
-    const { width, height } = this.cardSize;
-    const right = marker.x + 18 + width <= this.size.width - 8;
-    this.card.dataset.side = right ? 'right' : 'left';
-    const x = Math.max(8, Math.min(this.size.width - width - 8, right ? marker.x + 18 : marker.x - width - 18));
-    const y = Math.max(8, Math.min(this.size.height - height - 8, marker.y - height / 2));
-    this.card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    const spot = this.cardPlace(marker);
+    this.card.dataset.side = spot.side;
+    this.card.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
   }
   draw(ctx, camera, level, viewport, grid, blocked, enabled, earth) {
     projectPlaces(this.places, camera, viewport, grid, this.markers);
@@ -243,12 +288,9 @@ export class PlaceLayer {
     ctx.textBaseline = 'middle';
     if (nativeSpacing) ctx.letterSpacing = '0px';
     for (const marker of this.markers) {
-      const node = this.nodes.get(marker.id);
-      node.hidden = !marker.visible || clustered.has(marker.id);
       if (!marker.visible) continue;
-      if (clustered.has(marker.id)) { visibleMarkers++; continue; }
       visibleMarkers++;
-      node.style.transform = `translate(${marker.x}px, ${marker.y}px) translate(-50%, -50%)`;
+      if (clustered.has(marker.id)) continue;
       // The atlas marker: a ground-coloured disc in a category ring, with a
       // bright core. Places outside the atlas filter fade to background.
       const color = this.colors.get(this.byId.get(marker.id).category);
@@ -266,6 +308,15 @@ export class PlaceLayer {
     }
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
+    // The frame's canvas work ends here. Marker and cluster buttons move only
+    // now, and only where something changed: a write to the page between two
+    // canvas text calls makes the browser restyle the document for the second.
+    for (const marker of this.markers) {
+      const node = this.nodes.get(marker.id), shown = marker.visible && !clustered.has(marker.id);
+      if (node.hidden === shown) node.hidden = !shown;
+      if (shown) place(node, `translate(${marker.x}px, ${marker.y}px) translate(-50%, -50%)`);
+    }
+    this.commitClusters();
     this.positionCard();
     this.drawMetrics.visibleMarkers = visibleMarkers;
     this.drawMetrics.labelledPlaces = this.labels.length;
@@ -274,26 +325,16 @@ export class PlaceLayer {
   }
   categoryLabel(id) { return this.categoryLabels.get(id) || ''; }
   /** Rings that would overlap merge into one count that zooms toward its
-   * places (`onCluster`); returns the merged ids. */
+   * places (`onCluster`); returns the merged ids. Only the canvas is touched
+   * here: the clusters' buttons follow in commitClusters, after the frame's
+   * last canvas call. */
   clusterMarkers(ctx, level) {
-    const merged = new Set(), live = new Set();
-    const retire = () => {
-      // A cluster that dissolved while focused hands focus to the globe.
-      for (const [key, button] of this.clusterByKey) {
-        if (live.has(key)) continue;
-        if (button === document.activeElement) {
-          this.restoring = true;
-          this.stage.querySelector('canvas')?.focus({ preventScroll: true });
-          this.restoring = false;
-        }
-        button.remove();
-        this.clusterByKey.delete(key);
-      }
-    };
+    const merged = new Set();
+    this.liveClusters = new Map();
     // Merge wherever rings would overlap: wide apart at planet scale, ring
     // against ring closer in; the closest detail is where they separate.
     const reach = level.index === 0 ? 15 : level.labels ? 0 : 14;
-    if (!this.onCluster || !reach) { retire(); return merged; }
+    if (!this.onCluster || !reach) return merged;
     const groups = [];
     for (const marker of this.markers) {
       if (!marker.visible || this.dimmed.has(marker.id)) continue;
@@ -309,7 +350,7 @@ export class PlaceLayer {
       // A cluster is its membership, so a focused one keeps its places while
       // the globe turns beneath it.
       const key = group.members.map(member => member.id).sort().join('|');
-      live.add(key);
+      this.liveClusters.set(key, group);
       for (const member of group.members) merged.add(member.id);
       ctx.beginPath();
       ctx.arc(group.x, group.y, 9, 0, Math.PI * 2);
@@ -324,6 +365,14 @@ export class PlaceLayer {
       ctx.textBaseline = 'middle';
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
       ctx.fillText(String(group.members.length), group.x, group.y + 0.5);
+    }
+    ctx.textAlign = 'left';
+    return merged;
+  }
+  /** One button per cluster drawn this frame, created before the clusters
+   * that dissolved are retired (a focused one hands focus to the globe). */
+  commitClusters() {
+    for (const [key, group] of this.liveClusters) {
       let button = this.clusterByKey.get(key);
       if (!button) {
         button = document.createElement('button');
@@ -333,18 +382,26 @@ export class PlaceLayer {
         // Reaching for a cluster stops the globe, as reaching for a ring does.
         button.addEventListener('pointerenter', () => this.onInspect());
         button.addEventListener('focus', () => { if (!this.restoring) this.onInspect(); });
+        // A cluster is its membership: its places and its name never change.
+        button.places = group.members.map(member => this.byId.get(member.id));
+        button.setAttribute('aria-label', `${group.members.length} places close together: ${button.places.map(place => place.name).join(', ')}. Zoom in to separate them.`);
+        button.style.setProperty('--accent', 'var(--gold)');
+        button.hidden = false;
         this.layer.append(button);
         this.clusterByKey.set(key, button);
       }
-      button.places = group.members.map(member => this.byId.get(member.id));
-      button.setAttribute('aria-label', `${group.members.length} places close together: ${button.places.map(place => place.name).join(', ')}. Zoom in to separate them.`);
-      button.style.setProperty('--accent', 'var(--gold)');
-      button.style.transform = `translate(${group.x}px, ${group.y}px) translate(-50%, -50%)`;
-      button.hidden = false;
+      place(button, `translate(${group.x}px, ${group.y}px) translate(-50%, -50%)`);
     }
-    ctx.textAlign = 'left';
-    retire();
-    return merged;
+    for (const [key, button] of this.clusterByKey) {
+      if (this.liveClusters.has(key)) continue;
+      if (button === document.activeElement) {
+        this.restoring = true;
+        this.stage.querySelector('canvas')?.focus({ preventScroll: true });
+        this.restoring = false;
+      }
+      button.remove();
+      this.clusterByKey.delete(key);
+    }
   }
   /** Mirror the atlas search/category filter: `ids` is the visible set, or null for all. */
   setFilter(ids) {
