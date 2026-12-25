@@ -325,6 +325,15 @@
     h.className = "card-name";
     h.textContent = p.name;
 
+    // The category in words, not only as the colour of the top rule. It is
+    // set on the symbol's row, out of the flow (css/style.css), so it adds
+    // nothing to the card's predicted height.
+    var cat = categoryById.get(p.category);
+    var kind = document.createElement("p");
+    kind.className = "card-cat";
+    kind.textContent = cat ? cat.label : "";
+    if (!cat) kind.hidden = true;
+
     var native = document.createElement("p");
     native.className = "card-native";
     var nat = nativeFor(p);
@@ -372,6 +381,7 @@
 
     card.appendChild(sym);
     card.appendChild(h);
+    card.appendChild(kind);
     card.appendChild(native);
     card.appendChild(loc);
     card.appendChild(tag);

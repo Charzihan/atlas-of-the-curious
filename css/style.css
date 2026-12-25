@@ -328,6 +328,21 @@ body {
   margin: 0 0 10px;
 }
 
+/* The category's name, top right on the symbol's row in the accent colour:
+   out of the flow, so the card's measured rows are untouched. */
+.card-cat {
+  position: absolute; top: 26px; right: 18px;
+  max-width: calc(100% - 84px);
+  margin: 0;
+  font: var(--font-card-loc);
+  line-height: 1.2;
+  letter-spacing: var(--ls-card-loc);
+  text-transform: uppercase;
+  text-align: right;
+  color: var(--card-accent);
+  pointer-events: none;
+}
+
 .card-tag {
   color: var(--ink-dim);
   font: var(--font-card-tagline);
