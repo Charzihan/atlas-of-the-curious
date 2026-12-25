@@ -1,6 +1,6 @@
 /* Atlas of the Curious — the page shell: URL state and the full-screen layout.
 
-   Three things every visitor meets and no other suite looked at:
+   Four things every visitor meets and no other suite looked at:
 
      - URL state. The search, category and sort live in the query string
        (js/app.js, "URL state"), a place or the reader in the hash. A shared
@@ -12,6 +12,7 @@
        switch and the control bars leave the map for toolbar rows.
      - Pressing and panning. A ring and a place name open their note on a
        click, a tap or Enter, and a drag that pans the map opens nothing.
+     - The note on a phone. Its story reads whole, the field-note box after it.
 
    Every check is deterministic: no timing, no pixels beyond a 2px tolerance.
 
@@ -507,6 +508,42 @@ await check("on a touchscreen a tap on a ring opens its note and a pan from one 
   expect(!errors.length, errors.join("; "));
   return context;
 });
+
+/* ---------------------------------------------------------------------- *
+ * The note on a phone                                                    *
+ * ---------------------------------------------------------------------- */
+
+// In one column the field-note box takes the whole measure. Set partway down
+// it cut the story in two, mid-sentence: it belongs under the story's last line.
+for (const [w, h] of [[390, 844], [320, 568]]) {
+  await check(`at ${w}x${h} no note's story is cut in two by its field-note box`, async (expect) => {
+    const { context, page, errors } = await open("/", { width: w, height: h });
+    const cut = [], covered = [];
+    for (const place of DATA.places) {
+      await page.evaluate((id) => { location.hash = "#/place/" + id; }, place.id);
+      await page.waitForFunction((id) => document.getElementById("place-dialog").open && window.ATLAS_DIALOG.currentId() === id,
+        place.id, { timeout: 5000 });
+      const r = await page.evaluate(() => {
+        const box = document.querySelector("#place-dialog .pull-quote").getBoundingClientRect();
+        const lines = [...document.querySelectorAll("#place-dialog .story-line")].map((l) => l.getBoundingClientRect()).filter((l) => l.width > 0);
+        const mid = (l) => (l.top + l.bottom) / 2;
+        const beside = lines.filter((l) => mid(l) > box.top && mid(l) < box.bottom);
+        return {
+          lines: lines.length,
+          cut: !beside.length && lines.some((l) => mid(l) < box.top) && lines.some((l) => mid(l) > box.bottom),
+          covered: beside.some((l) => l.left < box.right - 1 && l.right > box.left + 1)
+        };
+      });
+      expect(r.lines > 0, `${place.id}: the story has no lines`);
+      if (r.cut) cut.push(place.id);
+      if (r.covered) covered.push(place.id);
+    }
+    expect(!cut.length, `the box stands between two parts of the story in ${cut.length} note(s): ${cut.slice(0, 5).join(", ")}`);
+    expect(!covered.length, `the box stands on story lines in ${covered.length} note(s): ${covered.slice(0, 5).join(", ")}`);
+    expect(!errors.length, errors.join("; "));
+    return context;
+  });
+}
 
 /* ---------------------------------------------------------------------- *
  * The full-screen layout                                                 *

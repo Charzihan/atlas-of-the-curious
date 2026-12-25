@@ -66,6 +66,7 @@ const MIN_SLOT = 132;              // a strip narrower than this holds no text
 const NATURAL_FRAC = 0.94;
 const WIDTH_TRIALS = [0.94, 1, 1.06];
 const MAX_ROWS = 400;              // a runaway-loop guard, never reached
+const QUOTE_BELOW_ROWS = 0.5;      // air between a story's last line and a field note set under it
 
 const REVEAL_LINE_MS = 28;         // stagger between two lines arriving
 const REVEAL_TOTAL_MS = 1200;      // …capped so a long story still finishes fast
@@ -746,7 +747,8 @@ function boot(win, doc) {
 
     // The pull quote normally sits in the first column under the drop cap. A
     // story too short to balance that column may set it atop the last one.
-    const attempt = (rows, qCol = 0) => {
+    // `below` sets it under the story instead, out of the text's way.
+    const attempt = (rows, qCol = 0, below = false) => {
       const obstacles = [];
       if (plan.capLines) {
         obstacles.push({
@@ -754,13 +756,16 @@ function boot(win, doc) {
           x: columns[0].x, w: plan.capWidth + CAP_GAP
         });
       }
-      const qRow = qCol ? 0 : quoteRowFor(plan, rows);
-      obstacles.push({
-        col: qCol, row0: qRow, rows: plan.quoteRows,
-        x: columns[qCol].x,
-        w: plan.quoteWidth >= colWidth ? colWidth : plan.quoteWidth + PQ_GAP
-      });
+      let qRow = qCol ? 0 : quoteRowFor(plan, rows);
+      if (!below) {
+        obstacles.push({
+          col: qCol, row0: qRow, rows: plan.quoteRows,
+          x: columns[qCol].x,
+          w: plan.quoteWidth >= colWidth ? colWidth : plan.quoteWidth + PQ_GAP
+        });
+      }
       const f = flowSpread(res, plan, columns, obstacles, rows, justify);
+      if (below) qRow = (f.colRows[qCol] || 0) + QUOTE_BELOW_ROWS;
       const taken = (res.para.candidates[f.colCursor[0]] || {}).wordWidthBefore || 0;
       // Balance what the eye sees: painted column heights, where the first
       // column also carries the pull quote. A text share alone left a short
@@ -774,7 +779,11 @@ function boot(win, doc) {
     };
 
     if (cols === 1) {
-      const only = attempt(rowsPerCol);
+      // One column, and a box that takes all of it: partway down, the story
+      // would stop in the middle of a sentence above the box and pick the
+      // sentence up again beneath it. The story is set whole and the box
+      // follows it.
+      const only = attempt(rowsPerCol, 0, plan.quoteWidth >= colWidth);
       flow = only.flow;
       quoteRow = only.quoteRow;
     } else {
