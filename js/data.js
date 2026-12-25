@@ -47,7 +47,7 @@
       story: "Mineral-rich spring water cascades down a hillside and hardens as it cools, laying down millimetre-thin sheets of travertine. Over millennia this built white terraces that look like frozen waterfalls — and the ancient city of Hierapolis, built on the rim around 190 BC, used the warm pools as a spa. Today you can walk the terraces and bathe in the ancient thermal pools beneath a marble theatre.",
       fact: "The terraces are a UNESCO World Heritage Site, and you walk them barefoot because shoes scuff the travertine that is still forming. The pool water holds around 35°C in winter.",
       coordinates: "37.921° N, 29.124° E",
-      bestTime: "April–June and Sept–Oct, for warm water and mild light",
+      bestTime: "Apr–Jun and Sep–Oct, for warm water and mild light",
       nearestCity: "Denizli (≈ 18 km)"
     },
     {
@@ -60,7 +60,7 @@
       category: "geology",
       symbol: "↯",
       tagline: "The 'Valley of the Moon' that NASA used to rehearse for Mars.",
-      story: "A vast desert of rust-red sand, black basalt, and towering sandstone towers, carved by wind and flash floods over millions of years. Bedouin tribes have called it home for centuries, and their rock art — over 20,000 inscriptions and carvings — covers the valley walls, from prehistoric gazelles to medieval poetry.",
+      story: "A vast desert of rust-red sand, black basalt, and soaring sandstone towers, carved by wind and flash floods over millions of years. Bedouin tribes have called it home for centuries, and their rock art — over 20,000 inscriptions and carvings — covers the valley walls, from prehistoric gazelles to medieval poetry.",
       fact: "Because its geology resembles the Martian surface, Wadi Rum has served as a training and rehearsal site for space agencies and sci-fi film crews, including parts of 'The Martian'.",
       coordinates: "29.587° N, 35.429° E",
       bestTime: "Oct–Apr, when the desert is cool enough to walk at night",
@@ -94,10 +94,10 @@
       category: "coastal",
       symbol: "≈",
       tagline: "Nearly 2,000 limestone islands where the sea learned to float stone.",
-      story: "Legend says a mother dragon descended to fight a sea monster and spat out strings of jewels that became these islands. Geology agrees with the outline: karst towers of ancient limestone, eroded into spires, arches, and caves, drowned when sea levels rose. You can kayak through hangings caves that are hundreds of metres deep and climb to the top of a tower for a view over an ocean of stone.",
+      story: "Legend says a mother dragon descended to fight a sea monster and spat out strings of jewels that became these islands. Geology agrees with the outline: karst towers of ancient limestone, eroded into spires, arches, and caves, drowned when sea levels rose. You can kayak through hanging caves that are hundreds of metres deep and climb to the top of a tower for a view over an ocean of stone.",
       fact: "Ha Long Bay has been a UNESCO World Heritage Site since 1994. Around 1,600 people still live in floating fishing villages on the bay.",
       coordinates: "20.910° N, 107.183° E",
-      bestTime: "Oct–Dec and April, for calm seas and less haze",
+      bestTime: "Oct–Dec and Apr, for calm seas and less haze",
       nearestCity: "Hanoi (≈ 170 km)"
     },
     {
@@ -129,7 +129,7 @@
       story: "A natural sinkhole in the coral reef, 30 metres across and over 100 metres deep. From the surface it looks like a perfect blue eye; from underwater, a tunnel runs at 55 metres and opens into a vast cavern. It is one of the world’s most famous — and most feared — dive sites: the current and the depth make it lethal for the unprepared.",
       fact: "The Blue Hole was the site of the 1960s 'Blue Hole' expedition led by Jacques Cousteau, which established its depth and mapped its interior.",
       coordinates: "28.572° N, 34.537° E",
-      bestTime: "May–Sept, when visibility is best and the water is warm",
+      bestTime: "May–Sep, when visibility is best and the water is warm",
       nearestCity: "Dahab (≈ 7 km) / Sharm el-Sheikh (≈ 75 km)"
     },
     {
@@ -245,7 +245,7 @@
       story: "On the western coast of Washington, ocean fog rolls in from the Pacific and the forest literally drinks it. The Hoh rainforest is one of the largest temperate rainforests in the US: 3,000-year-old Sitka spruce, mossy arches, and a green so deep it has its own word, 'Mistlands'. It gets about 3.5 metres of precipitation a year, nearly all of it as rain.",
       fact: "The Hoh River runs clear and cold even in winter because the forest’s dense canopy and cool soil keep it shaded; the water is one of the coldest freshwater systems on the US West Coast.",
       coordinates: "47.872° N, 124.013° W",
-      bestTime: "Year-round; Jun–Sept is the driest, May the mistiest",
+      bestTime: "Year-round; Jun–Sep is the driest, May the mistiest",
       nearestCity: "Forks (≈ 30 km) / Port Angeles (≈ 50 km)"
     },
     {
@@ -343,7 +343,7 @@
       story: "Baltoro is one of the longest glaciers in the world outside the polar regions, stretching 63 kilometres through the Karakoram; its meltwater becomes the Braldu River, which reaches the Indus by way of the Shigar. It is also the approach route for most expeditions to K2, the second-highest mountain on Earth, which stands above the glacier’s head. The glacier itself is a landscape of seracs, crevasses, and blue ice that changes shape with every season.",
       fact: "Baltoro’s lower course was first surveyed by Henry Godwin-Austen in 1860–61; in 1892 Martin Conway’s expedition became the first to explore the glacier along its whole length.",
       coordinates: "35.736° N, 76.381° E",
-      bestTime: "Jun–Sept, the trekking and climbing season",
+      bestTime: "Jun–Sep, the trekking and climbing season",
       nearestCity: "Skardu (≈ 100 km)"
     },
 
@@ -374,7 +374,7 @@
       category: "sacred",
       symbol: "◈",
       tagline: "A volcanic island in the middle of the Pacific, home to nearly 1,000 stone figures.",
-      story: "Rapa Nui, about 3,500 km from South America and 2,000 km from the nearest inhabited island, is covered with moai: nearly 1,000 monolithic stone figures, most carved between 1250 and 1500 AD. The largest, on Rano Raraku volcano, is over 20 metres tall and weighs around 70 tonnes. The moai were carved from a single source of volcanic tuff, and the Rapa Nui people had no metal tools, no wheeled vehicles, and no draft animals — they moved them, somehow, up to 15 kilometres across the island.",
+      story: "Rapa Nui, about 3,500 kilometres from South America and 2,000 kilometres from the nearest inhabited island, is covered with moai: nearly 1,000 monolithic stone figures, most carved between 1250 and 1500 AD. The largest, on Rano Raraku volcano, is over 20 metres tall and weighs around 70 tonnes. The moai were carved from a single source of volcanic tuff, and the Rapa Nui people had no metal tools, no wheeled vehicles, and no draft animals — they moved them, somehow, up to 15 kilometres across the island.",
       fact: "A 2012 experiment by Carl Lipo and Terry Hunt showed that a moai could be 'walked' upright using ropes in a rocking motion, rather than dragged on logs — and their 2025 study of 962 statues argues that this is how the islanders moved them.",
       coordinates: "27.112° S, 109.349° W",
       bestTime: "Nov–Mar (mild and dry); the island is remote",
@@ -386,7 +386,7 @@
       nativeName: "البتراء",
       nativeLang: "ar",
       country: "Jordan",
-      region: "Ma'an Governorate, southern Jordan",
+      region: "Ma’an Governorate, southern Jordan",
       category: "sacred",
       symbol: "✦",
       tagline: "A whole city carved out of rose-red sandstone, hidden for over 1,000 years.",
@@ -444,7 +444,7 @@
       fact: "Thimphu is often called the only capital city in the world with no traffic lights; a set installed in the 1990s was taken down again after residents objected.",
       coordinates: "27.471° N, 89.626° E",
       bestTime: "Mar–May and Sep–Nov, for the driest, clearest weather",
-      nearestCity: "Itself (Bhutan's capital); Paro is the nearest airport"
+      nearestCity: "Itself (Bhutan’s capital); Paro is the nearest airport"
     },
     {
       id: "potosi",
@@ -475,8 +475,8 @@
       story: "The Fez el-Bali medina is believed to be the largest car-free urban area in the world, and the oldest of Morocco’s imperial cities. It has been growing organically since its founding in 789, with streets narrowing and doubling back until they form a maze that no single person can fully navigate. The medina is home to the Al-Qarawiyyin mosque, founded in 859, which is the oldest continuously operating university in the world. Getting lost is not a failure here — it is the point.",
       fact: "The Al-Qarawiyyin mosque and madrasa, founded by Fatima al-Fihri in 859, is recognised by Guinness World Records as the oldest existing university in the world.",
       coordinates: "34.061° N, 4.979° W",
-      bestTime: "March–May and September–October, when the desert heat and cold are both avoided",
-      nearestCity: "Itself (Fez, one of Morocco's four imperial cities)"
+      bestTime: "Mar–May and Sep–Oct, when the desert heat and cold are both avoided",
+      nearestCity: "Itself (Fez, one of Morocco’s four imperial cities)"
     },
 
     // ---------- Added wonders (geographic spread) ----------
@@ -490,10 +490,10 @@
       category: "geology",
       symbol: "❖",
       tagline: "Nearly 3,000 quartzite pillars rising out of the forest like a city of stone spires.",
-      story: "Wind and water have spent hundreds of millions of years sculpting the Wulingyuan mountains into thousands of steep quartzite pillars, some more than 300 metres tall. The pillars are so vertical and isolated that, when the cloud lifts off the valley floor, they read as a city of stone spires floating in the sky — the landscape that directly inspired the floating islands in the film 'Avatar'. The world's tallest glass-floor elevators and a walkway suspended over the faces of the columns let you travel hundreds of metres up the rock.",
+      story: "Wind and water have spent hundreds of millions of years sculpting the Wulingyuan mountains into thousands of steep quartzite pillars, some more than 300 metres tall. The pillars are so vertical and isolated that, when the cloud lifts off the valley floor, they read as a city of stone spires floating in the sky — the landscape that directly inspired the floating islands in the film 'Avatar'. The world’s tallest glass-floor elevators and a walkway suspended over the faces of the columns let you travel hundreds of metres up the rock.",
       fact: "The pillar field is one of the best-preserved examples of a 'pillar karst' landscape on land, and the Wulingyuan area it sits in has been a UNESCO World Heritage Site since 1992.",
       coordinates: "29.324° N, 110.433° E",
-      bestTime: "October–November, when the haze is clearest and the leaves are turning",
+      bestTime: "Oct–Nov, when the haze is clearest and the leaves are turning",
       nearestCity: "Zhangjiajie (≈ 50 km)"
     },
     {
@@ -509,7 +509,7 @@
       story: "Kilimanjaro, at 5,895 metres, is the highest mountain in Africa and one of the largest free-standing volcanoes on Earth. Because it rises so abruptly from the surrounding plains, a single climb passes through equatorial savanna, cloud forest, alpine desert, and — at the summit — a permanent ice cap. The peak, Uhuru Peak, is high enough that its ice is being lost faster than it is replaced, and the glaciers have already shrunk to a fraction of their early-1900s extent.",
       fact: "Kilimanjaro is a dormant stratovolcano; its glaciers are a UNESCO World Heritage Site and are projected to disappear within a few decades at current rates of loss.",
       coordinates: "3.067° S, 37.355° E",
-      bestTime: "January–March and June–October, the dry-season climbing windows",
+      bestTime: "Jan–Mar and Jun–Oct, the dry-season climbing windows",
       nearestCity: "Moshi (≈ 30 km)"
     },
     {
@@ -525,7 +525,7 @@
       story: "Milford Sound is one of the 'fiords' of southwestern New Zealand: a deep, narrow inlet carved by glaciers and then flooded as sea levels rose after the last ice age. The result is a body of water ringed by 1,200-metre cliffs that sheer straight into a dark green sea, with waterfalls plunging from the ridgelines and seals hauling out on the black beaches. On a still, rainy morning the mist hanging in the fiord gives it an almost prehistoric, green-and-black atmosphere.",
       fact: "Milford Sound is the single most-visited natural site in New Zealand; the fiord is over 5 km long, and a heavy rainstorm can add several metres of depth as the rivers feed it.",
       coordinates: "44.661° S, 167.932° E",
-      bestTime: "Year-round, but November–March for the clearest, driest weather",
+      bestTime: "Year-round, but Nov–Mar for the clearest, driest weather",
       nearestCity: "Te Anau (≈ 95 km)"
     },
     {
@@ -541,7 +541,7 @@
       story: "The Lofoten archipelago is a chain of low, steep islands that climb out of the warm Gulf Stream waters near 68° north — far enough north for the midnight sun and the northern lights, but mild enough to hold reindeer and fishing villages. The 'fjeld' peaks rise almost vertically from the water, and the traditional red fishing cabins, or rorbu, sit on little piers over the deep sea. In winter the aurora borealis lights up the same sky as the peaks.",
       fact: "The name Lofoten is usually traced to the Old Norse for 'lynx foot', at first the name of a single island; the warm North Atlantic Current keeps the waters ice-free, which is why the islands are far milder than other places at the same latitude.",
       coordinates: "68.150° N, 13.604° E",
-      bestTime: "September–March for the northern lights; June for the midnight sun",
+      bestTime: "Sep–Mar for the northern lights; Jun for the midnight sun",
       nearestCity: "Leknes (≈ 1 km) / Svolvær (≈ 40 km)"
     },
     {
@@ -555,9 +555,9 @@
       symbol: "◑",
       tagline: "The tallest dunes on Earth, beside a salt pan of ancient dead trees.",
       story: "Sossusvlei is a basin at the foot of some of the tallest sand dunes in the world, several of them over 300 metres high and a vivid, iron-rich orange that deepens at sunset. Nearby, Deadvlei is a clay pan that was, about 900 years ago, ringed by a forest of camel-thorn trees; when the dunes blocked the river that fed them, the trees died but did not decay in the dry air, leaving a field of blackened, branchless trunks standing against a deep-orange dune backdrop.",
-      fact: "Deadvlei's 'dead' trees have stood upright for hundreds of years because the dry, sealed environment stops them rotting; the dunes here among the highest on the planet.",
+      fact: "Deadvlei’s 'dead' trees have stood upright for hundreds of years because the dry, sealed environment stops them rotting; the dunes here are among the highest on the planet.",
       coordinates: "24.733° S, 15.343° E",
-      bestTime: "April–May and September–October, when it is warm enough to hike and the air is clear",
+      bestTime: "Apr–May and Sep–Oct, when it is warm enough to hike and the air is clear",
       nearestCity: "Sesriem (≈ 60 km by road)"
     },
     {
@@ -570,10 +570,10 @@
       category: "desert",
       symbol: "☄",
       tagline: "The driest non-polar place on Earth — and a window onto the sky.",
-      story: "The Atacama is the world's driest desert: some weather stations have never recorded rain, and the salt flats and hyper-arid valleys hold some of the oldest, most stable soils on Earth. Because the air is so dry and the region so dark and high, it is also one of the finest places on the planet to look up: the great professional observatories sit on its high plateaus, and the clear nights make it a natural dark-sky sanctuary.",
+      story: "The Atacama is the world’s driest desert: some weather stations have never recorded rain, and the salt flats and hyper-arid valleys hold some of the oldest, most stable soils on Earth. Because the air is so dry and the region so dark and high, it is also one of the finest places on the planet to look up: the great professional observatories sit on its high plateaus, and the clear nights make it a natural dark-sky sanctuary.",
       fact: "Parts of the Atacama are so dry that NASA has used them to test and build Mars-landing hardware, because the chemistry and climate best resemble the Martian surface.",
       coordinates: "23.860° S, 69.130° W",
-      bestTime: "April–November (the dry season); clear nights year-round for stargazing",
+      bestTime: "Apr–Nov (the dry season); clear nights year-round for stargazing",
       nearestCity: "Antofagasta (≈ 130 km) / Calama (≈ 160 km)"
     },
     {
@@ -582,14 +582,14 @@
       nativeName: "Puszcza Białowieska",
       nativeLang: "pl",
       country: "Poland / Belarus",
-      region: "northeastern Poland and western Belarus",
+      region: "Northeastern Poland and western Belarus",
       category: "forest",
       symbol: "♣",
       tagline: "One of the last primeval lowland forests left in all of Europe.",
-      story: "Białowieża is a huge block of forest that has been left largely untouched since the 19th century, and is home to the largest free-roaming population of European bison. The forest is also one of the few last pieces of primeval temperate forest on the continent: ancient oaks and lindens, some over 500 years old, stand in a web of moss, fungi, and deadwood that has been undisturbed for thousands of years. It was among the first sites in the world to be placed under international protection.",
-      fact: "The forest's primeval stands are a UNESCO World Heritage Site; it is home to hundreds of European bison, a species reintroduced here, and to one of the largest colonies of white storks in Europe.",
+      story: "Białowieża is a huge block of forest that has been left largely untouched since the 19th century, and is home to the largest free-roaming population of European bison. The forest is also one of the last pieces of primeval temperate forest on the continent: ancient oaks and lindens, some over 500 years old, stand in a web of moss, fungi, and deadwood that has been undisturbed for thousands of years. It was among the first sites in the world to be placed under international protection.",
+      fact: "The forest’s primeval stands are a UNESCO World Heritage Site; it is home to hundreds of European bison, a species reintroduced here, and to one of the largest colonies of white storks in Europe.",
       coordinates: "52.750° N, 23.850° E",
-      bestTime: "May–June and September, when the light is warm and the animals are most active",
+      bestTime: "May–Jun and Sep, when the light is warm and the animals are most active",
       nearestCity: "Białystok (≈ 60 km)"
     },
     {
@@ -603,9 +603,9 @@
       symbol: "♦",
       tagline: "A landscape where the rock art, the wetlands, and the billabongs have coexisted for 65,000 years.",
       story: "Kakadu is one of the wettest and oldest landscapes on Earth, a mix of savanna, wetlands, and escarpments where waterfalls and billabongs flood and dry with the seasons. Its rock shelters hold thousands of painted and stencilled images made by the Bininj/Mungguy people over tens of thousands of years — among the longest continuous records of human culture anywhere. In the wet season the park is a vast, flooded bird haven; in the dry it is a network of clear waterholes and sandstone escarpments.",
-      fact: "Kakadu's rock art includes the distinctive 'X-ray' painting style and some of the oldest known depictions of now-extinct animals; the park is a UNESCO World Heritage Site.",
+      fact: "Kakadu’s rock art includes the distinctive 'X-ray' painting style and some of the oldest known depictions of now-extinct animals; the park is a UNESCO World Heritage Site.",
       coordinates: "12.833° S, 132.375° E",
-      bestTime: "May–October (the dry season), when tracks are passable and the waterfalls still run",
+      bestTime: "May–Oct (the dry season), when tracks are passable and the waterfalls still run",
       nearestCity: "Jabiru (≈ 55 km) / Darwin (≈ 170 km)"
     },
     {
@@ -618,10 +618,10 @@
       category: "glacier",
       symbol: "❄",
       tagline: "The longest and thickest glacier in the Alps — a blue river of ice.",
-      story: "The Aletsch Glacier gathers the great snowfields of the Bernese Alps, which meet at Konkordiaplatz, into a single tongue of ice about 23 kilometres long — the largest glacier in the Alps. From the high viewing points and the cable-car stations above it, the glacier reads as a slow river of blue ice, its surface crevassed and banded with layers of debris that mark each winter's snowfall. Like most Alpine glaciers it has been retreating for over a century, but it is still the dominant ice body in the range.",
+      story: "The Aletsch Glacier gathers the great snowfields of the Bernese Alps, which meet at Konkordiaplatz, into a single tongue of ice about 23 kilometres long — the largest glacier in the Alps. From the high viewing points and the cable-car stations above it, the glacier reads as a slow river of blue ice, its surface crevassed and banded with layers of debris that mark each winter’s snowfall. Like most Alpine glaciers it has been retreating for over a century, but it is still the dominant ice body in the range.",
       fact: "The Aletsch is about 900 metres thick at Konkordiaplatz and has been measured since 1893; it feeds the Rhône River and is one of the classic high-Alpine trekking routes.",
       coordinates: "46.550° N, 8.050° E",
-      bestTime: "July–September for trekking; winter for the snow and the ski area",
+      bestTime: "Jul–Sep for trekking; winter for the snow and the ski area",
       nearestCity: "Fiesch (≈ 20 km) / Brig (≈ 25 km)"
     },
     {
@@ -637,7 +637,7 @@
       story: "In the 5th century the king Kassapa built Sigiriya as a fortress-and-palace on top of a sheer 200-metre column of rock, and today it is one of the best-preserved monuments of the ancient world. The climb up is itself a set piece: a series of moats and gardens, the famous 'lion gate' where the visitor grips a pair of massive carved paws to pass beneath a crouched lion, and the painted frescoes of 'the fair maidens' along the cliff face. The summit is a level terrace where the palace once stood, now open to the sky.",
       fact: "The frescoes of Sigiriya, dating from around the 5th century, are among the earliest and best-preserved examples of secular courtly painting in the Indian Ocean world; the site is a UNESCO World Heritage Site.",
       coordinates: "7.955° N, 80.760° E",
-      bestTime: "November–March, the dry season, for clear views and a cooler climb",
+      bestTime: "Nov–Mar, the dry season, for clear views and a cooler climb",
       nearestCity: "Dambulla (≈ 15 km) / Anuradhapura (≈ 55 km)"
     },
     {
@@ -649,11 +649,11 @@
       region: "Central Java, Indonesia",
       category: "sacred",
       symbol: "✦",
-      tagline: "The world's largest Buddhist monument, built as a three-dimensional map of the cosmos.",
+      tagline: "The world’s largest Buddhist monument, built as a three-dimensional map of the cosmos.",
       story: "Borobudur was raised in the 9th century as a stepped monument in the shape of a Buddhist cosmology: a lower base of stacked reliefs depicting the world of desire, a middle ring of square terraces covered in over 2,600 carved panels, and an upper dome of round terraces with 72 small stupas, each holding a Buddha. Climbing it is a slow journey from the earthward lower levels to the serene, open top, with the volcanic hills of Java spread out below. For many centuries it was buried under ash and jungle until it was rediscovered in the 19th century.",
       fact: "Borobudur is the largest Buddhist monument in the world; its reliefs include around 1,460 panels and 504 Buddha statues, and it is a UNESCO World Heritage Site.",
       coordinates: "7.608° S, 110.218° E",
-      bestTime: "April–October (the dry season); dawn, when the first light hits the terraces",
+      bestTime: "Apr–Oct (the dry season); dawn, when the first light hits the terraces",
       nearestCity: "Yogyakarta (≈ 40 km)"
     },
     {
@@ -662,14 +662,14 @@
       nativeName: "İstanbul",
       nativeLang: "tr",
       country: "Türkiye",
-      region: "spanning Europe and Asia, at the Bosphorus",
+      region: "Spanning Europe and Asia, at the Bosphorus",
       category: "urban",
       symbol: "⊕",
-      tagline: "The only city that is, literally, in two continents at once.",
+      tagline: "The only city that is, literally, on two continents at once.",
       story: "Istanbul straddles the Bosphorus, the narrow strait that separates Europe from Asia, which makes it the only major city on two continents. It was, in turn, Byzantium, Constantinople, and the capital of the Ottoman Empire, and it stacks those layers in a single walk: Roman walls and the Hagia Sophia from the 6th century, Ottoman mosques with cascading domes, and a working bazaar where merchants have traded since the 15th century. The Bosphorus ferries that carry passengers between the two continents run every few minutes.",
-      fact: "Istanbul's Grand Bazaar, with over 4,000 shops, and the nearby Spice Bazaar are among the oldest and largest covered markets in the world; the city was the capital of three successive empires.",
+      fact: "Istanbul’s Grand Bazaar, with over 4,000 shops, and the nearby Spice Bazaar are among the oldest and largest covered markets in the world; the city was the capital of three successive empires.",
       coordinates: "41.008° N, 28.978° E",
-      bestTime: "April–May and September–October, when the weather is mild and the light is good",
+      bestTime: "Apr–May and Sep–Oct, when the weather is mild and the light is good",
       nearestCity: "Itself (the largest city in Türkiye, population ≈ 16 million)"
     }
   ];
