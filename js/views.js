@@ -70,6 +70,9 @@ if (section && globeView) {
     view = next;
     section.dataset.view = next;
     globeView.hidden = next !== "globe";
+    // Each view's keyboard instructions are read only while it is showing.
+    const flatHelp = document.getElementById("flat-instructions");
+    if (flatHelp) flatHelp.hidden = next === "globe";
     for (const panel of panels) panel.hidden = panel.dataset.for !== next;
     for (const button of buttons) {
       button.setAttribute("aria-pressed", String(button.dataset.viewTarget === next));

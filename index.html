@@ -60,7 +60,7 @@
     <noscript>
       <p class="noscript">The maps and the list on this page are drawn with JavaScript, which is switched off here. Every place’s field note is still in the dataset, as plain text: <a href="js/data.js">js/data.js</a>.</p>
     </noscript>
-    <section class="atlas" id="text-atlas" data-view="flat" aria-labelledby="atlas-title">
+    <section class="atlas" id="text-atlas" data-view="flat" aria-label="The atlas map">
       <a class="skip-link" href="#hero-title">Skip the map to the field notes</a>
       <!-- The intro band and the map share one frame of fixed height (css/globe.css),
            so captions below it never resize the map. -->
@@ -149,7 +149,7 @@
       <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
       <div class="atlas-foot">
         <div class="wrap atlas-foot-inner">
-          <div class="atlas-legend" id="atlas-legend" aria-label="Categories, with how many places each holds"></div>
+          <div class="atlas-legend" id="atlas-legend" role="group" aria-label="Categories, with how many places each holds"></div>
           <!-- The map's own symbols, for both views. The continents' characters
                are left to speak for themselves. -->
           <ul class="atlas-key" aria-label="Map symbols">
@@ -201,7 +201,10 @@
 
     <p id="results-status" class="results-status" role="status" aria-live="polite" tabindex="-1"></p>
 
-    <section id="grid" class="grid" aria-label="Places"></section>
+    <!-- The cards' h3s need a level above them; the visible heading of this
+         part of the page is the filter row, so this one is for the outline. -->
+    <h2 class="visually-hidden" id="grid-title">Places</h2>
+    <section id="grid" class="grid" aria-labelledby="grid-title"></section>
 
     <p id="empty" class="empty" hidden>
       No places match that search. Try “salt”, “temple”, or clear the filters.
