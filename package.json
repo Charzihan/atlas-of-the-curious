@@ -11,6 +11,7 @@
     "validate": "node scripts/validate-data.mjs && node scripts/check-text.mjs",
     "build-pages": "node scripts/build-place-pages.mjs",
     "build-sw": "node scripts/build-sw.mjs",
+    "build-icons": "node scripts/build-icons.mjs",
     "check-sw": "node scripts/build-sw.mjs --check",
     "build": "node scripts/validate-data.mjs && node scripts/build-place-pages.mjs && node scripts/build-sw.mjs",
     "smoke": "node scripts/smoke.mjs",
