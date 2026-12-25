@@ -12,7 +12,8 @@
        switch and the control bars leave the map for toolbar rows.
      - Pressing and panning. A ring and a place name open their note on a
        click, a tap or Enter, and a drag that pans the map opens nothing.
-     - The note on a phone. Its story reads whole, the field-note box after it.
+     - The note on a phone. Its story reads whole, the field-note box after
+       it, and the close button never sits on the text scrolling past.
 
    Every check is deterministic: no timing, no pixels beyond a 2px tolerance.
 
@@ -544,6 +545,51 @@ for (const [w, h] of [[390, 844], [320, 568]]) {
     return context;
   });
 }
+
+// The close button stays in the dialog's top corner while the note scrolls.
+// Whatever of the body passes behind it passes behind a full-width strip.
+await check("at 390x844 the close button never sits on the note's text as it scrolls", async (expect) => {
+  const { context, page, errors } = await open(`/#/place/${first.id}`, { width: 390, height: 844 });
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  const at = (y) => page.evaluate((y) => new Promise((resolve) => {
+    const dialog = document.getElementById("place-dialog");
+    dialog.scrollTop = y;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const box = dialog.getBoundingClientRect();
+      const button = document.getElementById("dialog-close").getBoundingClientRect();
+      const strip = dialog.querySelector(".dialog-top");
+      const s = strip ? strip.getBoundingClientRect() : null;
+      const shown = !!strip && getComputedStyle(strip).visibility === "visible";
+      const behind = [...dialog.querySelectorAll(".dialog-head *, .dialog-body *")].filter((el) => {
+        if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.left < button.right && r.right > button.left && r.top < button.bottom && r.bottom > button.top;
+      }).map((el) => el.className || el.tagName);
+      resolve({
+        y: dialog.scrollTop, max: dialog.scrollHeight - dialog.clientHeight, behind, shown,
+        buttonInside: button.top >= box.top && button.bottom <= box.bottom,
+        covers: !!s && s.left <= box.left + 2 && s.right >= box.right - 2 && s.top <= button.top && s.bottom >= button.bottom,
+        headGone: document.getElementById("dialog-head").getBoundingClientRect().bottom <= box.top
+      });
+    }));
+  }), y);
+  const top = await at(0);
+  expect(top.max > 200, `the note scrolls only ${top.max}px at 390x844: this check needs a long one`);
+  expect(!top.shown, "the strip shows before the note has scrolled");
+  let sawStrip = false;
+  for (let y = 0; y <= top.max + 20; y += 20) {
+    const r = await at(y);
+    expect(r.buttonInside, `at ${r.y}px the close button has left the dialog`);
+    if (r.behind.length) expect(r.shown && r.covers, `at ${r.y}px the close button sits on ${r.behind[0]} with no strip behind it`);
+    if (r.headGone) expect(r.shown, `at ${r.y}px the head has gone and no strip stands behind the close button`);
+    sawStrip = sawStrip || r.shown;
+  }
+  expect(sawStrip, "the strip never showed");
+  const back = await at(0);
+  expect(!back.shown, "the strip stays after scrolling back to the top");
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
 
 /* ---------------------------------------------------------------------- *
  * The full-screen layout                                                 *

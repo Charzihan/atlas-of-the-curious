@@ -244,6 +244,29 @@ function boot(win, doc) {
   const dialog = $("place-dialog");
   if (!dialog) return;
 
+  // The close button holds the dialog's top corner while a long note scrolls
+  // (css/style.css). The head keeps that corner clear for it; the body does
+  // not, and the button sat on the ends of the lines passing under it. Once
+  // the head has scrolled away a plain strip stands behind the button, as
+  // the foot row stands behind its own, and the text passes beneath an edge
+  // instead. The strip takes no room in the flow. It waits for the head:
+  // a note that scrolls only a little keeps its title in view.
+  const closeButton = $("dialog-close");
+  const headEl = $("dialog-head");
+  if (closeButton && headEl && closeButton.parentNode === dialog) {
+    const strip = doc.createElement("div");
+    strip.className = "dialog-top";
+    strip.setAttribute("aria-hidden", "true");
+    dialog.insertBefore(strip, closeButton);
+    // 28px: the first line of the body is about to reach the button.
+    const syncStrip = () => {
+      const left = headEl.getBoundingClientRect().bottom - dialog.getBoundingClientRect().top;
+      dialog.classList.toggle("is-scrolled", dialog.scrollTop > 0 && left <= 28);
+    };
+    dialog.addEventListener("scroll", syncStrip, { passive: true });
+    dialog.addEventListener("close", () => dialog.classList.remove("is-scrolled"));
+  }
+
   const DATA = win.ATLAS_DATA || { categories: [], places: [] };
   const placesById = new Map(DATA.places.map((p) => [p.id, p]));
   const categoryById = new Map(DATA.categories.map((c) => [c.id, c]));
