@@ -436,6 +436,7 @@ dialog {
   padding: 0;
   max-width: 640px; width: calc(100vw - 40px);
   max-height: calc(100vh - 60px);
+  max-height: calc(100dvh - 60px); /* a phone's browser bars must not hide the foot */
   box-shadow: var(--shadow);
 }
 
@@ -452,8 +453,19 @@ dialog::backdrop {
 
 .dialog-head {
   display: flex; align-items: flex-start; gap: 16px;
-  padding: 22px 22px 14px;
+  padding: 22px 72px 14px 22px; /* the right side is the close button's corner */
   border-bottom: 1px solid var(--line);
+}
+
+/* The dialog scrolls as one block (js/dialog.js lays the note out for that),
+   but its two ways out never leave: the close button holds the top corner
+   and the Previous / Copy link / Next row the bottom edge. The button takes
+   no room in the flow, so nothing the layout measures has moved. */
+#dialog-close {
+  position: sticky; top: 22px; z-index: 2;
+  display: block;
+  margin: 22px 22px -56px auto; /* 22 + its own 34px, given back */
+  background: var(--bg-soft);
 }
 
 .dialog-symbol { font-size: 2.6rem; line-height: 1; }
@@ -642,6 +654,8 @@ dialog::backdrop {
   display: flex; gap: 10px;
   padding: 14px 22px 20px;
   border-top: 1px solid var(--line);
+  position: sticky; bottom: 0; z-index: 1;
+  background: var(--bg-soft);
 }
 
 .ghost-btn {
