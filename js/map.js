@@ -649,6 +649,59 @@ import {
     for (let i = used; i < oceanEls.length; i++) oceanEls[i].classList.remove("is-placed");
   }
 
+  /* ---- Names the page's chrome is standing on ------------------------------
+     The header's title and search, the view switch, the legend and the controls
+     float over the map (css/globe.css, body.atlas-full), and a zoomed or panned
+     map slides its names underneath them: half a place name against the search
+     field, a sea's name through the title. The placement engine works in grid
+     cells and knows nothing about the window, and a pan does not re-route — so
+     this is settled here, at paint time, from the same boxes the sea text is
+     kept out of: a name any part of which is under a panel is not shown until
+     the map moves it out again. It keeps its cells, so nothing else flows into
+     the gap and it comes back exactly where it was. */
+  let veilQueued = false, veiledCount = 0;
+  function veilLabels() {
+    if (!stage || !view || !CHARW || !viewport) return;
+    const sr = stage.getBoundingClientRect();
+    if (sr.bottom < 0 || sr.top > window.innerHeight) return;   // nothing to read
+    const PAD = 4;
+    const rects = chromeBoxes().map(function (b) {
+      const a = toMap(b.left - PAD - sr.left, b.top - PAD - sr.top);
+      const c = toMap(b.right + PAD - sr.left, b.bottom + PAD - sr.top);
+      return { x0: a.x, y0: a.y, x1: c.x, y1: c.y };
+    });
+    const under = function (rec) {
+      for (const run of rec.cells || cellsOf(rec)) {
+        const x0 = run.c0 * CHARW, x1 = (run.c1 + 1) * CHARW;
+        const y0 = run.row * LINEH, y1 = y0 + LINEH;
+        for (const r of rects) if (x0 < r.x1 && x1 > r.x0 && y0 < r.y1 && y1 > r.y0) return true;
+      }
+      return false;
+    };
+    let n = 0;
+    for (const rec of labelRecords) {
+      const entry = labelEls.get(rec.id);
+      if (!entry) continue;
+      const on = under(rec);
+      if (on) n++;
+      if (entry.el.classList.contains("is-veiled") !== on) entry.el.classList.toggle("is-veiled", on);
+    }
+    const veiledOceans = new Set();
+    oceanRecords.forEach(function (rec, index) { if (under(rec)) veiledOceans.add(String(index)); });
+    n += veiledOceans.size;
+    for (const el of oceanEls) {
+      const on = veiledOceans.has(el.dataset.oceanIndex);
+      if (el.classList.contains("is-veiled") !== on) el.classList.toggle("is-veiled", on);
+    }
+    veiledCount = n;
+  }
+  // A pan or a scroll asks once per frame, however many events it took.
+  function queueVeil() {
+    if (veilQueued) return;
+    veilQueued = true;
+    requestAnimationFrame(function () { veilQueued = false; veilLabels(); });
+  }
+
   // ---- One placement pass -------------------------------------------------
   // The request is plain data — the tier, the zoom, one cell in screen px, the
   // radius the marker dots keep clear, the polar rows the hero is not showing,
@@ -687,6 +740,7 @@ import {
       painted.add(rec.id);
     }
     for (const x of places) if (!painted.has(x.p.id)) hideLabel(x);
+    veilLabels();
 
     lastTier = out.tier;
     lastPlaceZoom = out.zoom;
@@ -840,8 +894,10 @@ import {
   let seaObstacleRects = [];
   let seaObstacleKey = "";
 
-  // Every box that floats over the water, in client px.
-  function seaChromeBoxes() {
+  // Every panel the page floats over the map, in client px. The hover card and
+  // the place names are kept out from under these too (positionCard(),
+  // veilLabels()).
+  function chromeBoxes() {
     const out = [];
     if (!stage) return out;
     /* The panels live on the viewport, beside the stage rather than inside it,
@@ -862,8 +918,16 @@ import {
     for (const el of floating) {
       if (el === stage || el.hidden || typeof el.getBoundingClientRect !== "function") continue;
       const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) out.push(r);
+      // (The 1px screen-reader instructions are not a panel.)
+      if (r.width > 1 && r.height > 1) out.push(r);
     }
+    return out;
+  }
+
+  // Every box that floats over the water, in client px.
+  function seaChromeBoxes() {
+    const out = chromeBoxes();
+    if (!stage) return out;
     /* The hover card is inside the stage and moves with the pointer, and it is
        shown (and positioned) before the spill beside it is asked for — so it
        can be measured here rather than guessed at. A tagline must not spill
@@ -1375,6 +1439,8 @@ import {
     getZoom: function () { return view ? view.zoom : 1; },
     // The frame loop: whether it is scheduled, and how many frames it has painted.
     loop: function () { return { running: loopRunning, frames: loopFrames, visible: viewportVisible }; },
+    // Names currently hidden because a floating panel is standing on them.
+    veiled: function () { veilLabels(); return veiledCount; },
     // The same call the +/− buttons make: zoom about the viewport centre.
     setZoom: function (z) {
       if (!view) return 0;
@@ -1989,6 +2055,7 @@ import {
     const panPad = document.querySelector(".pan-pad");
     if (panPad) panPad.hidden = !(view.zoom > 1.001);
     reclusterFlat(false);
+    queueVeil();   // …but it can slide one under the header or a panel
     // Panning moves labels with the map and changes nothing about where they
     // fit; only a zoom does. Re-route when the tier flips or the zoom has
     // drifted past a step — debounced to one placement per frame.
@@ -3396,22 +3463,57 @@ import {
     }
 
     function positionCard(x) {
-      // The card is a child of the (untransformed) stage, so position it in
-      // stage/screen px, not map px. The marker's on-screen spot is toStage(pos).
-      // The flip and the clamp both use the card's real, measured width.
-      const sp = toStage(x.pos.x, x.pos.y);
-      const flip = sp.x > vpW - cardW - 40;
-      const left = Math.max(6, Math.min(vpW - cardW - 6,
-        flip ? sp.x - 16 - cardW : sp.x + 16));
-      /* Vertically the clamp is against the *hero*, not the stage. Under the
-         cover fit the stage runs cropY px above the top of the hero and as far
-         below it, so stage y and screen y differ by cropY and a card clamped to
-         [8, vpH - cardH - 8] in stage px would sit off the top of the screen. */
-      const top = cropY + Math.max(8,
-        Math.min(Math.max(8, vpH - cardH - 8), sp.y - cropY - 60));
-      card.style.left = left + "px";
-      card.style.top = top + "px";
-      card.dataset.side = flip ? "left" : "right";
+      /* The card is a child of the (untransformed) stage, but it is placed in
+         client px and converted at the end, because everything it has to stay
+         clear of is measured there: the hero's own edges (under the cover fit
+         the stage runs cropY px above the hero and as far below it, and on a
+         stacked layout it is wider than the hero as well) and the panels that
+         float over the map — the legend, the controls, the view switch, the
+         header's title and search. Those paint above the card, so a card under
+         one of them is a card with its text cut off.
+
+         Beside the dot, on the side with more room, a little above centre, is
+         still where it goes whenever that is free. Otherwise the other side and
+         the positions just above and just below each panel in the way are
+         tried, and the one that hides least and moves least wins. */
+      const sp = toStage(x.dx, x.dy);       // where the (nudged) dot is drawn
+      const sr = stage.getBoundingClientRect();
+      const hero = viewport.getBoundingClientRect();
+      const mx = sr.left + sp.x, my = sr.top + sp.y;
+      const minX = hero.left + 6, maxX = Math.max(minX, hero.right - cardW - 6);
+      const minY = hero.top + 8, maxY = Math.max(minY, hero.bottom - cardH - 8);
+      const PAD = 6, R = MARKER_PX / 2;
+      const boxes = chromeBoxes();
+      const preferLeft = mx > hero.right - cardW - 40;
+      const baseTop = Math.max(minY, Math.min(maxY, my - 60));
+      let best = null;
+      for (const left of [preferLeft, !preferLeft]) {
+        const cx = Math.max(minX, Math.min(maxX, left ? mx - 16 - cardW : mx + 16));
+        const tops = [baseTop];
+        for (const b of boxes) {
+          if (b.right + PAD <= cx || b.left - PAD >= cx + cardW) continue;
+          tops.push(Math.max(minY, Math.min(maxY, b.top - PAD - cardH)));
+          tops.push(Math.max(minY, Math.min(maxY, b.bottom + PAD)));
+        }
+        for (const cy of tops) {
+          let hidden = 0;
+          for (const b of boxes) {
+            const w = Math.min(cx + cardW, b.right + PAD) - Math.max(cx, b.left - PAD);
+            const h = Math.min(cy + cardH, b.bottom + PAD) - Math.max(cy, b.top - PAD);
+            if (w > 0 && h > 0) hidden += w * h;
+          }
+          // Never over its own dot; and a card that has left the dot's row is
+          // harder to reach, so it has to earn the move.
+          const onDot = mx + R > cx && mx - R < cx + cardW && my + R > cy && my - R < cy + cardH;
+          const away = my < cy ? cy - my : my > cy + cardH ? my - (cy + cardH) : 0;
+          const cost = hidden * 4 + (onDot ? 1e7 : 0) + (left !== preferLeft ? 24 : 0) +
+            Math.abs(cy - baseTop) + away * 3;
+          if (!best || cost < best.cost) best = { cost: cost, x: cx, y: cy, left: left };
+        }
+      }
+      card.style.left = (best.x - sr.left) + "px";
+      card.style.top = (best.y - sr.top) + "px";
+      card.dataset.side = best.left ? "left" : "right";
     }
     function showCard(x) {
       clearTimeout(cardHideTimer);
@@ -3732,6 +3834,8 @@ import {
     refreshStageRect = refreshRect;
     refreshRect();
     listen("scroll", refreshRect, { passive: true, once: false });
+    // The header is fixed and the map scrolls beneath it.
+    listen("scroll", queueVeil, { passive: true });
 
     /* ---- The idle sea's own pointer contract --------------------------
        Any pointer movement dissolves the drifting sentences — except a movement

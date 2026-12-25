@@ -1203,6 +1203,9 @@ dialog::backdrop {
 }
 
 .map-ocean-label.is-placed { display: block; }
+/* A name the header or a floating panel is standing on (js/map.js,
+   veilLabels): held back, in place, until the map moves it clear. */
+.map-label.is-veiled, .map-ocean-label.is-veiled { visibility: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
   .map-label, .map-ocean-label { animation: none; }
