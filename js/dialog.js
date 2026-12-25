@@ -66,6 +66,7 @@ const MIN_SLOT = 132;              // a strip narrower than this holds no text
 const NATURAL_FRAC = 0.94;
 const WIDTH_TRIALS = [0.94, 1, 1.06];
 const MAX_ROWS = 400;              // a runaway-loop guard, never reached
+const QUOTE_BELOW_ROWS = 0.5;      // air between a story's last line and a field note set under it
 
 const REVEAL_LINE_MS = 28;         // stagger between two lines arriving
 const REVEAL_TOTAL_MS = 1200;      // …capped so a long story still finishes fast
@@ -242,6 +243,29 @@ function boot(win, doc) {
   const $ = (id) => doc.getElementById(id);
   const dialog = $("place-dialog");
   if (!dialog) return;
+
+  // The close button holds the dialog's top corner while a long note scrolls
+  // (css/style.css). The head keeps that corner clear for it; the body does
+  // not, and the button sat on the ends of the lines passing under it. Once
+  // the head has scrolled away a plain strip stands behind the button, as
+  // the foot row stands behind its own, and the text passes beneath an edge
+  // instead. The strip takes no room in the flow. It waits for the head:
+  // a note that scrolls only a little keeps its title in view.
+  const closeButton = $("dialog-close");
+  const headEl = $("dialog-head");
+  if (closeButton && headEl && closeButton.parentNode === dialog) {
+    const strip = doc.createElement("div");
+    strip.className = "dialog-top";
+    strip.setAttribute("aria-hidden", "true");
+    dialog.insertBefore(strip, closeButton);
+    // 28px: the first line of the body is about to reach the button.
+    const syncStrip = () => {
+      const left = headEl.getBoundingClientRect().bottom - dialog.getBoundingClientRect().top;
+      dialog.classList.toggle("is-scrolled", dialog.scrollTop > 0 && left <= 28);
+    };
+    dialog.addEventListener("scroll", syncStrip, { passive: true });
+    dialog.addEventListener("close", () => dialog.classList.remove("is-scrolled"));
+  }
 
   const DATA = win.ATLAS_DATA || { categories: [], places: [] };
   const placesById = new Map(DATA.places.map((p) => [p.id, p]));
@@ -746,7 +770,8 @@ function boot(win, doc) {
 
     // The pull quote normally sits in the first column under the drop cap. A
     // story too short to balance that column may set it atop the last one.
-    const attempt = (rows, qCol = 0) => {
+    // `below` sets it under the story instead, out of the text's way.
+    const attempt = (rows, qCol = 0, below = false) => {
       const obstacles = [];
       if (plan.capLines) {
         obstacles.push({
@@ -754,13 +779,16 @@ function boot(win, doc) {
           x: columns[0].x, w: plan.capWidth + CAP_GAP
         });
       }
-      const qRow = qCol ? 0 : quoteRowFor(plan, rows);
-      obstacles.push({
-        col: qCol, row0: qRow, rows: plan.quoteRows,
-        x: columns[qCol].x,
-        w: plan.quoteWidth >= colWidth ? colWidth : plan.quoteWidth + PQ_GAP
-      });
+      let qRow = qCol ? 0 : quoteRowFor(plan, rows);
+      if (!below) {
+        obstacles.push({
+          col: qCol, row0: qRow, rows: plan.quoteRows,
+          x: columns[qCol].x,
+          w: plan.quoteWidth >= colWidth ? colWidth : plan.quoteWidth + PQ_GAP
+        });
+      }
       const f = flowSpread(res, plan, columns, obstacles, rows, justify);
+      if (below) qRow = (f.colRows[qCol] || 0) + QUOTE_BELOW_ROWS;
       const taken = (res.para.candidates[f.colCursor[0]] || {}).wordWidthBefore || 0;
       // Balance what the eye sees: painted column heights, where the first
       // column also carries the pull quote. A text share alone left a short
@@ -774,7 +802,11 @@ function boot(win, doc) {
     };
 
     if (cols === 1) {
-      const only = attempt(rowsPerCol);
+      // One column, and a box that takes all of it: partway down, the story
+      // would stop in the middle of a sentence above the box and pick the
+      // sentence up again beneath it. The story is set whole and the box
+      // follows it.
+      const only = attempt(rowsPerCol, 0, plan.quoteWidth >= colWidth);
       flow = only.flow;
       quoteRow = only.quoteRow;
     } else {
@@ -1333,8 +1365,18 @@ function boot(win, doc) {
   }
   function revealMap(event, detail) {
     close();
-    // Readings are drawn on the flat map, so the route is the flat one.
-    replaceRoute('#/', true);
+    // Readings are drawn on the flat map, so the route is the flat one. The
+    // note's entry is left the way any close leaves it (js/app.js rewrites
+    // it and steps back onto the entry it was opened from): rewritten alone
+    // it would stay behind as a second copy of the page, one Back press that
+    // does nothing. The map and the view switch follow hashchange.
+    if (typeof win.ATLAS_LEAVE_NOTE === 'function') {
+      const oldURL = win.location.href;
+      win.ATLAS_LEAVE_NOTE('#/');
+      if (win.location.href !== oldURL && typeof win.HashChangeEvent === 'function') {
+        win.dispatchEvent(new win.HashChangeEvent('hashchange', { oldURL, newURL: win.location.href }));
+      }
+    } else replaceRoute('#/', true);
     win.dispatchEvent(new win.CustomEvent(event, { detail }));
     doc.getElementById('text-atlas')?.scrollIntoView({ behavior: 'instant' });
     doc.getElementById('map-art-clear')?.focus({ preventScroll: true });

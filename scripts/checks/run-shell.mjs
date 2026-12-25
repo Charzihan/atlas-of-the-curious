@@ -1,6 +1,6 @@
 /* Atlas of the Curious — the page shell: URL state and the full-screen layout.
 
-   Two things every visitor meets and no other suite looked at:
+   Four things every visitor meets and no other suite looked at:
 
      - URL state. The search, category and sort live in the query string
        (js/app.js, "URL state"), a place or the reader in the hash. A shared
@@ -10,6 +10,10 @@
        the header floats over it (js/views.js sets body.atlas-full and
        body.header-over-atlas; css/globe.css does the rest). Below that the
        switch and the control bars leave the map for toolbar rows.
+     - Pressing and panning. A ring and a place name open their note on a
+       click, a tap or Enter, and a drag that pans the map opens nothing.
+     - The note on a phone. Its story reads whole, the field-note box after
+       it, and the close button never sits on the text scrolling past.
 
    Every check is deterministic: no timing, no pixels beyond a 2px tolerance.
 
@@ -50,8 +54,8 @@ const DATA = loadData();
 const results = [];
 
 // One fresh page per check: URL state is exactly the thing a reused page hides.
-async function open(path, viewport = { width: 1280, height: 800 }) {
-  const context = await browser.newContext({ viewport, serviceWorkers: "block" });
+async function open(path, viewport = { width: 1280, height: 800 }, device = {}) {
+  const context = await browser.newContext({ viewport, serviceWorkers: "block", ...device });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
@@ -277,6 +281,66 @@ await check("notes and the book, opened and closed, leave no Back press that doe
   return context;
 });
 
+// "Story on the map" and the route button close the note and show its reading
+// on the flat map. The note's entry must go the way a close sends it.
+await check("a reading sent to the map from a note leaves no Back press that does nothing", async (expect) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
+  const load = async (hash) => {
+    await page.goto("about:blank");
+    await page.goto(server.origin + "/" + hash, { waitUntil: "load" });
+    await page.waitForFunction(() => window.ATLAS_TEXT_READY === true && !!window.ATLAS_DIALOG && !!window.ATLAS_READER &&
+      !!window.ATLAS_VIEWS_READY && !!document.querySelector(".map-marker"));
+  };
+  const reading = async (label, press) => {
+    await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+    await press();
+    await page.waitForFunction(() => !document.getElementById("map-story-status").hidden, null, { timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(400);
+    const s = await state(page);
+    const shown = await page.evaluate(() => ({
+      view: document.getElementById("text-atlas").dataset.view,
+      focus: document.activeElement && document.activeElement.id,
+      mapTop: Math.round(document.getElementById("text-atlas").getBoundingClientRect().top)
+    }));
+    expect(!s.dialog && s.hash === "#/", `${label}: the note is ${s.dialog ? "open" : "closed"} at ${s.hash}`);
+    expect(!s.storyCleared, `${label}: no reading is on the map`);
+    expect(shown.view !== "globe", `${label}: the ${shown.view} view is showing`);
+    expect(shown.focus === "map-art-clear", `${label}: focus is on "${shown.focus}", not on Clear`);
+    expect(Math.abs(shown.mapTop) <= TOL, `${label}: the map starts ${shown.mapTop}px from the top of the window`);
+  };
+  const country = () => page.click("#dialog-map-country");
+  const routeTo = second.id;
+  const route = async () => { await page.selectOption("#dialog-route-to", routeTo); await page.click("#dialog-map-route"); };
+
+  // From a card far down the page.
+  for (const [label, press] of [["a story from a card's note", country], ["a route from a card's note", route]]) {
+    await load("#/");
+    await page.evaluate(() => window.scrollTo(0, document.getElementById("grid").getBoundingClientRect().top + scrollY + 400));
+    await page.locator(`#grid .card[data-place-id="${first.id}"] a[href^="#/place/"]`).first().click();
+    await reading(label, press);
+    const presses = await pressesToLeave(page);
+    expect(presses === 1, `${label}: it takes ${presses} Back presses to leave the page (1 expected)`);
+  }
+  // From the globe: the globe's entry is still the one behind.
+  await load("#/globe");
+  await page.evaluate((id) => { location.hash = "#/place/" + id; }, first.id);
+  await reading("a story from a note over the globe", country);
+  await page.goBack({ waitUntil: "commit" }).catch(() => {});
+  await page.waitForTimeout(400);
+  const back = await page.evaluate(() => ({ hash: location.hash, view: document.getElementById("text-atlas")?.dataset.view }));
+  expect(back.hash === "#/globe" && back.view === "globe", `Back after a story read from the globe shows ${back.view} at ${back.hash}`);
+  // From a shared link: nothing of this page behind it.
+  await load(`#/place/${first.id}`);
+  await reading("a story from a shared note", country);
+  const presses = await pressesToLeave(page);
+  expect(presses === 1, `a story from a shared note: it takes ${presses} Back presses to leave the page (1 expected)`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
 await check("Back with a note open closes it, and a note from a shared link closes in place", async (expect) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
   const page = await context.newPage();
@@ -335,6 +399,196 @@ await check("the Flat button leaves an address that matches the filter on screen
   expect(await c.page.evaluate(view) === "flat", "after a stale link, Flat left the globe showing");
   expect(!c.errors.length, c.errors.join("; "));
   return c.context;
+});
+
+/* ---------------------------------------------------------------------- *
+ * Pressing and panning on the flat map                                   *
+ * ---------------------------------------------------------------------- */
+
+// A ring or a line of a place name that is on screen, clear of the panels
+// (the element under its centre is its own), with room to drag from.
+const mapTarget = (page, selector, margin) => page.evaluate(({ selector, margin }) => {
+  const vp = document.querySelector("#text-atlas .map-viewport").getBoundingClientRect();
+  for (const el of document.querySelectorAll(selector)) {
+    const boxes = el.matches(".map-label")
+      ? [...el.querySelectorAll(".map-label-line")].map((line) => line.getBoundingClientRect())
+      : [el.getBoundingClientRect()];
+    for (const r of boxes) {
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (r.width < 4 || x < vp.left + margin || x > vp.right - margin || y < vp.top + margin || y > vp.bottom - margin) continue;
+      if (y < margin || y > innerHeight - margin) continue;
+      const hit = document.elementFromPoint(x, y);
+      if (hit && (hit === el || el.contains(hit))) return { x, y, id: el.dataset.placeId };
+    }
+  }
+  return null;
+}, { selector, margin });
+const mapOffset = (page) => page.evaluate(() => {
+  const r = document.querySelector("#text-atlas .map-marker").getBoundingClientRect();
+  return r.left + "," + r.top;
+});
+const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 120)))));
+
+await check("a drag that starts on a ring or a place name pans the map and opens nothing", async (expect) => {
+  const { context, page, errors } = await open("/", { width: 1300, height: 800 });
+  await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(3));
+  await page.waitForFunction(() => document.querySelectorAll(".map-label.is-placed").length > 0);
+  await settle(page);
+  for (const [what, selector, dir] of [["a ring", ".map-marker", 1], ["a place name", ".map-label.is-placed:not(.is-veiled)", -1]]) {
+    const t = await mapTarget(page, selector, 130);
+    if (!t) { expect(false, `no ${what} on screen to drag from`); continue; }
+    const before = await mapOffset(page);
+    await page.mouse.move(t.x, t.y);
+    await page.mouse.down();
+    await page.mouse.move(t.x + dir * 60, t.y + dir * 40, { steps: 6 });
+    await page.mouse.move(t.x + dir * 120, t.y + dir * 80, { steps: 6 });
+    await page.mouse.up();
+    await settle(page);
+    const s = await state(page);
+    expect(await mapOffset(page) !== before, `the drag from ${what} did not pan the map`);
+    expect(!s.dialog && !/^#\/place\//.test(s.hash), `the drag from ${what} (${t.id}) opened a note: ${s.hash}`);
+    if (s.dialog) { await page.keyboard.press("Escape"); await settle(page); }
+  }
+  // The same two still answer a press that is not a pan.
+  for (const [what, selector] of [["a ring", ".map-marker"], ["a place name", ".map-label.is-placed:not(.is-veiled)"]]) {
+    const t = await mapTarget(page, selector, 130);
+    if (!t) { expect(false, `no ${what} on screen to click`); continue; }
+    await page.mouse.click(t.x, t.y);
+    await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 3000 }).catch(() => {});
+    const s = await state(page);
+    expect(s.dialog && s.hash === `#/place/${t.id}`, `a click on ${what} (${t.id}) left ${s.hash || "no hash"}, note ${s.dialog ? "open" : "closed"}`);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("place-dialog").open && !/^#\/place\//.test(location.hash));
+    await settle(page);
+  }
+  // Enter on a ring, straight after a pan: the last press on the map moved.
+  const ring = await mapTarget(page, ".map-marker", 130);
+  if (ring) {
+    await page.mouse.move(ring.x + 40, ring.y + 70);
+    await page.mouse.down();
+    await page.mouse.move(ring.x + 70, ring.y + 100, { steps: 6 });
+    await page.mouse.up();
+    await settle(page);
+    expect(!(await state(page)).dialog, "a drag from open map opened a note");
+    await page.evaluate((id) => document.querySelector(`.map-marker[data-place-id="${id}"]`).focus(), ring.id);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 3000 }).catch(() => {});
+    const s = await state(page);
+    expect(s.dialog && s.hash === `#/place/${ring.id}`, `Enter on a ring after a pan left ${s.hash || "no hash"}, note ${s.dialog ? "open" : "closed"}`);
+  } else expect(false, "no ring on screen to focus");
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("on a touchscreen a tap on a ring opens its note and a pan from one does not", async (expect) => {
+  const { context, page, errors } = await open("/", { width: 390, height: 844 }, { hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  await page.evaluate(() => document.getElementById("text-atlas").scrollIntoView({ behavior: "instant" }));
+  await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(3));
+  await settle(page);
+  let t = await mapTarget(page, ".map-marker", 60);
+  if (!t) { expect(false, "no ring on screen to touch"); return context; }
+  const before = await mapOffset(page);
+  await touch("touchStart", t.x, t.y);
+  for (let i = 1; i <= 8; i++) { await touch("touchMove", t.x + i * 10, t.y + i * 3); await page.waitForTimeout(16); }
+  await touch("touchEnd");
+  await settle(page);
+  let s = await state(page);
+  expect(await mapOffset(page) !== before, "the touch drag from a ring did not pan the map");
+  expect(!s.dialog && !/^#\/place\//.test(s.hash), `the touch drag from a ring (${t.id}) opened a note: ${s.hash}`);
+  if (s.dialog) { await page.keyboard.press("Escape"); await settle(page); }
+  t = await mapTarget(page, ".map-marker", 60);
+  if (!t) { expect(false, "no ring on screen to tap"); return context; }
+  await touch("touchStart", t.x, t.y);
+  await page.waitForTimeout(60);
+  await touch("touchEnd");
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 3000 }).catch(() => {});
+  s = await state(page);
+  expect(s.dialog && /^#\/place\//.test(s.hash), `a tap on a ring (${t.id}) left ${s.hash || "no hash"}, note ${s.dialog ? "open" : "closed"}`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+/* ---------------------------------------------------------------------- *
+ * The note on a phone                                                    *
+ * ---------------------------------------------------------------------- */
+
+// In one column the field-note box takes the whole measure. Set partway down
+// it cut the story in two, mid-sentence: it belongs under the story's last line.
+for (const [w, h] of [[390, 844], [320, 568]]) {
+  await check(`at ${w}x${h} no note's story is cut in two by its field-note box`, async (expect) => {
+    const { context, page, errors } = await open("/", { width: w, height: h });
+    const cut = [], covered = [];
+    for (const place of DATA.places) {
+      await page.evaluate((id) => { location.hash = "#/place/" + id; }, place.id);
+      await page.waitForFunction((id) => document.getElementById("place-dialog").open && window.ATLAS_DIALOG.currentId() === id,
+        place.id, { timeout: 5000 });
+      const r = await page.evaluate(() => {
+        const box = document.querySelector("#place-dialog .pull-quote").getBoundingClientRect();
+        const lines = [...document.querySelectorAll("#place-dialog .story-line")].map((l) => l.getBoundingClientRect()).filter((l) => l.width > 0);
+        const mid = (l) => (l.top + l.bottom) / 2;
+        const beside = lines.filter((l) => mid(l) > box.top && mid(l) < box.bottom);
+        return {
+          lines: lines.length,
+          cut: !beside.length && lines.some((l) => mid(l) < box.top) && lines.some((l) => mid(l) > box.bottom),
+          covered: beside.some((l) => l.left < box.right - 1 && l.right > box.left + 1)
+        };
+      });
+      expect(r.lines > 0, `${place.id}: the story has no lines`);
+      if (r.cut) cut.push(place.id);
+      if (r.covered) covered.push(place.id);
+    }
+    expect(!cut.length, `the box stands between two parts of the story in ${cut.length} note(s): ${cut.slice(0, 5).join(", ")}`);
+    expect(!covered.length, `the box stands on story lines in ${covered.length} note(s): ${covered.slice(0, 5).join(", ")}`);
+    expect(!errors.length, errors.join("; "));
+    return context;
+  });
+}
+
+// The close button stays in the dialog's top corner while the note scrolls.
+// Whatever of the body passes behind it passes behind a full-width strip.
+await check("at 390x844 the close button never sits on the note's text as it scrolls", async (expect) => {
+  const { context, page, errors } = await open(`/#/place/${first.id}`, { width: 390, height: 844 });
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  const at = (y) => page.evaluate((y) => new Promise((resolve) => {
+    const dialog = document.getElementById("place-dialog");
+    dialog.scrollTop = y;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const box = dialog.getBoundingClientRect();
+      const button = document.getElementById("dialog-close").getBoundingClientRect();
+      const strip = dialog.querySelector(".dialog-top");
+      const s = strip ? strip.getBoundingClientRect() : null;
+      const shown = !!strip && getComputedStyle(strip).visibility === "visible";
+      const behind = [...dialog.querySelectorAll(".dialog-head *, .dialog-body *")].filter((el) => {
+        if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.left < button.right && r.right > button.left && r.top < button.bottom && r.bottom > button.top;
+      }).map((el) => el.className || el.tagName);
+      resolve({
+        y: dialog.scrollTop, max: dialog.scrollHeight - dialog.clientHeight, behind, shown,
+        buttonInside: button.top >= box.top && button.bottom <= box.bottom,
+        covers: !!s && s.left <= box.left + 2 && s.right >= box.right - 2 && s.top <= button.top && s.bottom >= button.bottom,
+        headGone: document.getElementById("dialog-head").getBoundingClientRect().bottom <= box.top
+      });
+    }));
+  }), y);
+  const top = await at(0);
+  expect(top.max > 200, `the note scrolls only ${top.max}px at 390x844: this check needs a long one`);
+  expect(!top.shown, "the strip shows before the note has scrolled");
+  let sawStrip = false;
+  for (let y = 0; y <= top.max + 20; y += 20) {
+    const r = await at(y);
+    expect(r.buttonInside, `at ${r.y}px the close button has left the dialog`);
+    if (r.behind.length) expect(r.shown && r.covers, `at ${r.y}px the close button sits on ${r.behind[0]} with no strip behind it`);
+    if (r.headGone) expect(r.shown, `at ${r.y}px the head has gone and no strip stands behind the close button`);
+    sawStrip = sawStrip || r.shown;
+  }
+  expect(sawStrip, "the strip never showed");
+  const back = await at(0);
+  expect(!back.shown, "the strip stays after scrolling back to the top");
+  expect(!errors.length, errors.join("; "));
+  return context;
 });
 
 /* ---------------------------------------------------------------------- *

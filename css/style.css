@@ -472,11 +472,24 @@ dialog::backdrop {
    and the Previous / Copy link / Next row the bottom edge. The button takes
    no room in the flow, so nothing the layout measures has moved. */
 #dialog-close {
-  position: sticky; top: 22px; z-index: 2;
+  position: sticky; top: 10px; z-index: 2;
   display: block;
   margin: 22px 22px -56px auto; /* 22 + its own 34px, given back */
   background: var(--bg-soft);
 }
+/* Once the head has scrolled away (js/dialog.js says so) the button gets
+   ground to stand on: a strip across the top, the foot row's twin, so the
+   lines pass under an edge and not under a button. It gives its height
+   back too. */
+.dialog-top {
+  position: sticky; top: 0; z-index: 1;
+  height: 54px; margin-bottom: -54px; /* 10 + the button's 34 + 10 */
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-soft);
+  visibility: hidden; pointer-events: none;
+}
+#place-dialog.is-scrolled .dialog-top { visibility: visible; }
 
 .dialog-symbol { font-size: 2.6rem; line-height: 1; }
 
