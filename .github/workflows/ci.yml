@@ -1,0 +1,71 @@
+# Runs the repository's own checks on every pull request and on pushes to main.
+#
+# Two jobs. "check" is `pnpm check`: dataset validation, the unit tests, the
+# cloud geometry and the freshness of the committed generated files. It needs
+# no browser and takes well under a minute. "browser" then runs the headless
+# Chromium suites with ATLAS_TIMING=report, so a slow or busy runner turns a
+# missed frame-time budget into a warning in the log while every functional
+# and count-based check still decides the result (scripts/browser-harness.mjs).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      # postinstall re-vendors pretext into vendor/; the diff below is the
+      # check that the committed copy is what the lockfile installs.
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - name: The checks left the tree as committed
+        run: git diff --exit-code
+
+  browser:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ATLAS_TIMING: report
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Text overflow and line breaks
+        run: node scripts/check-text.mjs --strict
+      - name: URL state and the full-screen layout
+        run: pnpm smoke:shell
+      - name: Flat map and globe on one page
+        run: pnpm smoke:nav
+      - name: The globe
+        run: pnpm smoke:earthxt
+      - name: The atlas
+        run: pnpm smoke
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+          if-no-files-found: ignore

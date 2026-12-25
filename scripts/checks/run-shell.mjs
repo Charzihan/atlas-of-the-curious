@@ -1,0 +1,351 @@
+/* Atlas of the Curious — the page shell: URL state and the full-screen layout.
+
+   Two things every visitor meets and no other suite looked at:
+
+     - URL state. The search, category and sort live in the query string
+       (js/app.js, "URL state"), a place or the reader in the hash. A shared
+       link has to restore what its sender saw, and a wrong or broken link has
+       to leave a working page.
+     - The full-screen layout. From 1100px either view fills the window and
+       the header floats over it (js/views.js sets body.atlas-full and
+       body.header-over-atlas; css/globe.css does the rest). Below that the
+       switch and the control bars leave the map for toolbar rows.
+
+   Every check is deterministic: no timing, no pixels beyond a 2px tolerance.
+
+   PENDING. Some checks describe behaviour the audit asked for that this
+   branch's application code does not have yet; other branches change it. Each
+   is listed in PENDING with the finding it comes from. A pending check that
+   fails is reported and does not fail the run; one that passes says so, and is
+   then ready to be taken off the list. `--strict` treats them like the rest —
+   that is how to run this once the branches are merged.
+
+   Run: pnpm smoke:shell  (or: node scripts/checks/run-shell.mjs [--strict])
+   About half a minute. Nothing here ships with the site. */
+import { readFileSync } from "node:fs";
+import { startServer, launchChromium, INSTALL_HINT } from "../browser-harness.mjs";
+
+const strict = process.argv.includes("--strict");
+
+// name → the audit finding whose fix makes it pass.
+const PENDING = new Map([
+  ["a malformed place or reader hash is ignored quietly", "correctness/malformed-hash-uncaught"],
+  ["closing a note leaves the place route", "ux-product/close-note-leaves-reading-mode"],
+  ["stepping to the next note moves the hash with it", "correctness/stale-place-hash-and-history"],
+  ["the full-screen class is in the markup, so nothing shifts when the scripts arrive",
+    "perf-load/atlas-full-class-late-cls"]
+]);
+
+const BENIGN = /'frame-ancestors' is ignored when delivered via a <meta> element/;
+const TOL = 2; // px
+
+function loadData() {
+  const win = {};
+  new Function("window", readFileSync(new URL("../../js/data.js", import.meta.url), "utf8"))(win);
+  return win.ATLAS_DATA;
+}
+
+const { browser, reason } = await launchChromium();
+if (!browser) {
+  console.error(`error: ${reason}\n  install with: ${INSTALL_HINT}`);
+  process.exit(1);
+}
+const server = await startServer();
+const DATA = loadData();
+const results = [];
+
+// One fresh page per check: URL state is exactly the thing a reused page hides.
+async function open(path, viewport = { width: 1280, height: 800 }) {
+  const context = await browser.newContext({ viewport, serviceWorkers: "block" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error" && !BENIGN.test(m.text())) errors.push(m.text()); });
+  await page.goto(server.origin + path, { waitUntil: "load" });
+  await page.waitForFunction(() => window.ATLAS_TEXT_READY === true && !!window.ATLAS_GRID_DEBUG &&
+    !!window.ATLAS_DIALOG && !!window.ATLAS_READER && !!document.querySelector(".map-marker"));
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return { context, page, errors };
+}
+
+async function check(name, body) {
+  const problems = [];
+  const expect = (ok, message) => { if (!ok) problems.push(message); };
+  let context;
+  try {
+    context = await body(expect);
+  } catch (err) {
+    problems.push(String(err && err.message ? err.message : err).split("\n")[0]);
+  } finally {
+    if (context) await context.close().catch(() => {});
+  }
+  results.push({ name, problems, pending: PENDING.get(name) || null });
+}
+
+const state = (page) => page.evaluate(() => {
+  const cards = [...document.querySelectorAll("#grid .card")].filter((c) => !c.hidden && c.getClientRects().length);
+  return {
+    search: location.search, hash: location.hash, history: history.length,
+    query: document.getElementById("search-input").value,
+    sort: document.getElementById("sort-select").value,
+    pressed: [...document.querySelectorAll("#category-chips .chip[aria-pressed='true']")].map((c) => c.textContent),
+    cards: cards.map((c) => c.dataset.placeId),
+    status: document.getElementById("results-status").textContent,
+    dialog: document.getElementById("place-dialog").open,
+    dialogId: window.ATLAS_DIALOG.currentId ? window.ATLAS_DIALOG.currentId() : null,
+    reader: window.ATLAS_READER.isOpen(),
+    readerPlace: window.ATLAS_READER.isOpen() ? window.ATLAS_READER.placeAt(window.ATLAS_READER.currentPage()) : null,
+    storyCleared: document.getElementById("map-art-clear").hidden
+  };
+});
+
+/* ---------------------------------------------------------------------- *
+ * URL state                                                              *
+ * ---------------------------------------------------------------------- */
+
+const byId = new Map(DATA.places.map((p) => [p.id, p]));
+// The category with the most places: the filter then has something to sort.
+const category = DATA.categories
+  .map((c) => ({ ...c, n: DATA.places.filter((p) => p.category === c.id).length }))
+  .sort((a, b) => b.n - a.n)[0];
+const first = DATA.places[0], second = DATA.places[1];
+
+await check("a shared ?cat=&sort= link restores the chip, the order and the count", async (expect) => {
+  const { context, page, errors } = await open(`/?cat=${category.id}&sort=name`);
+  const s = await state(page);
+  expect(s.pressed.length === 1 && s.pressed[0].startsWith(category.label),
+    `pressed chip(s) ${JSON.stringify(s.pressed)}, expected the one for ${category.label}`);
+  expect(s.sort === "name", `sort select shows "${s.sort}"`);
+  expect(s.cards.length === category.n, `${s.cards.length} card(s) shown, the dataset has ${category.n} in ${category.id}`);
+  expect(s.cards.every((id) => byId.get(id) && byId.get(id).category === category.id), "a card of another category is shown");
+  const names = s.cards.map((id) => byId.get(id).name);
+  expect(names.join("|") === names.slice().sort((a, b) => a.localeCompare(b)).join("|"), `cards are not in name order: ${names.join(", ")}`);
+  expect(new RegExp(`\\b${category.n}\\b`).test(s.status), `the status line "${s.status}" does not state ${category.n}`);
+  expect(new URLSearchParams(s.search).get("cat") === category.id, `the URL lost its category (${s.search})`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("a shared ?q= link restores the search box and narrows the grid", async (expect) => {
+  // A whole place name: whatever the search matches on, it matches that.
+  const { context, page, errors } = await open(`/?q=${encodeURIComponent(first.name)}`);
+  const s = await state(page);
+  expect(s.query === first.name, `search box holds "${s.query}"`);
+  expect(s.cards.includes(first.id), `${first.id} is not among the results`);
+  expect(s.cards.length < DATA.places.length, "the grid was not narrowed");
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("unknown ?cat= and ?sort= values fall back to everything, and leave the URL", async (expect) => {
+  const { context, page, errors } = await open("/?cat=no-such-category&sort=sideways");
+  const s = await state(page);
+  expect(s.pressed.length === 1 && s.pressed[0] === "All", `pressed chip(s) ${JSON.stringify(s.pressed)}`);
+  expect(s.sort === "featured", `sort select shows "${s.sort}"`);
+  expect(s.cards.length === DATA.places.length, `${s.cards.length} of ${DATA.places.length} cards shown`);
+  const params = new URLSearchParams(s.search);
+  expect(!params.has("cat") && !params.has("sort"), `the URL still says ${s.search}`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("choosing a category writes it to the URL without a history entry", async (expect) => {
+  const { context, page, errors } = await open("/");
+  const before = await state(page);
+  await page.locator("#category-chips .chip", { hasText: category.label }).click();
+  await page.waitForFunction((n) => document.querySelectorAll("#category-chips .chip[aria-pressed='true']").length === 1 &&
+    new URLSearchParams(location.search).has("cat"), null, { timeout: 5000 });
+  const after = await state(page);
+  expect(new URLSearchParams(after.search).get("cat") === category.id, `URL is ${after.search}`);
+  expect(after.history === before.history, `history grew from ${before.history} to ${after.history}`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("#/place/<id> opens that note and #/read/<id> opens the field guide there", async (expect) => {
+  const a = await open(`/#/place/${first.id}`);
+  await a.page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  const s = await state(a.page);
+  expect(s.dialogId === first.id, `the dialog shows "${s.dialogId}"`);
+  expect(!a.errors.length, a.errors.join("; "));
+  await a.context.close();
+  const b = await open(`/#/read/${second.id}`);
+  await b.page.waitForFunction(() => window.ATLAS_READER.isOpen(), null, { timeout: 5000 });
+  const r = await state(b.page);
+  expect(r.readerPlace === second.id, `the reader is at "${r.readerPlace}", expected ${second.id}`);
+  expect(!b.errors.length, b.errors.join("; "));
+  return b.context;
+});
+
+await check("an unknown place id leaves a working page with nothing open", async (expect) => {
+  const { context, page, errors } = await open("/#/place/no-such-place");
+  const s = await state(page);
+  expect(!s.dialog && !s.reader, "something opened");
+  expect(s.cards.length === DATA.places.length, `${s.cards.length} cards`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("a malformed place or reader hash is ignored quietly", async (expect) => {
+  let last;
+  for (const hash of ["#/place/%E0%A4%A", "#/read/%"]) {
+    if (last) await last.close();
+    const { context, page, errors } = await open("/" + hash);
+    last = context;
+    const s = await state(page);
+    expect(!s.dialog && !s.reader, `${hash} opened something`);
+    expect(!errors.length, `${hash}: ${errors.join("; ")}`);
+  }
+  return last;
+});
+
+await check("closing a note leaves the place route", async (expect) => {
+  const { context, page, errors } = await open(`/?cat=${category.id}#/place/${first.id}`);
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  const s = await state(page);
+  expect(s.hash === "#/" || s.hash === "", `the hash is still ${s.hash}`);
+  expect(s.storyCleared, "the map is still in its reading mode (Clear story is showing)");
+  expect(new URLSearchParams(s.search).get("cat") === category.id, `the filter was lost (${s.search})`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("stepping to the next note moves the hash with it", async (expect) => {
+  const { context, page, errors } = await open(`/#/place/${first.id}`);
+  await page.waitForFunction(() => document.getElementById("place-dialog").open, null, { timeout: 5000 });
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction((id) => window.ATLAS_DIALOG.currentId() !== id, first.id, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  const s = await state(page);
+  expect(s.hash === `#/place/${s.dialogId}`, `the dialog shows ${s.dialogId} under ${s.hash}`);
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+/* ---------------------------------------------------------------------- *
+ * The full-screen layout                                                 *
+ * ---------------------------------------------------------------------- */
+
+const layout = (page) => page.evaluate(() => {
+  const box = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el || !el.getClientRects().length) return null;
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  };
+  const parentOf = (sel) => {
+    const el = document.querySelector(sel);
+    return el && el.parentElement ? el.parentElement.className : null;
+  };
+  return {
+    full: document.body.classList.contains("atlas-full"),
+    over: document.body.classList.contains("header-over-atlas"),
+    view: document.getElementById("text-atlas").dataset.view,
+    inner: { width: innerWidth, height: innerHeight },
+    overflow: document.documentElement.scrollWidth - innerWidth,
+    frame: box(".atlas-frame"), viewport: box(".map-viewport"),
+    brand: box(".site-header .brand"), search: box("#search-input"), legend: box("#atlas-legend"),
+    tools: box(".view-tools"), controls: box('.map-controls[data-for="flat"]'),
+    globeControls: box(".map-controls.globe-controls"),
+    toolsParent: parentOf(".view-tools"), controlsParent: parentOf('.map-controls[data-for="flat"]')
+  };
+});
+const inside = (b, inner) => b && b.left >= -TOL && b.top >= -TOL && b.right <= inner.width + TOL && b.bottom <= inner.height + TOL;
+const apart = (a, b) => !a || !b || a.right <= b.left + TOL || b.right <= a.left + TOL || a.bottom <= b.top + TOL || b.bottom <= a.top + TOL;
+
+for (const view of ["flat", "globe"]) {
+  await check(`at 1280x800 the ${view} view fills the window under a floating header`, async (expect) => {
+    const { context, page, errors } = await open(view === "globe" ? "/#/globe" : "/");
+    if (view === "globe") await page.waitForFunction(() => window.EARTHXT_DEBUG?.snapshot().visibleGlyphs > 500, null, { timeout: 20000 });
+    const l = await layout(page);
+    expect(l.view === view, `the page is showing the ${l.view} view`);
+    expect(l.full, "body.atlas-full is missing");
+    expect(l.over, "body.header-over-atlas is missing at the top of the page");
+    expect(l.frame && Math.abs(l.frame.height - l.inner.height) <= TOL, `.atlas-frame is ${l.frame && l.frame.height}px tall in a ${l.inner.height}px window`);
+    expect(l.frame && Math.abs(l.frame.top) <= TOL, `.atlas-frame starts at ${l.frame && l.frame.top}px`);
+    expect(l.overflow <= 0, `the page is ${l.overflow}px wider than the window`);
+    for (const [name, b] of [["brand", l.brand], ["search box", l.search], ["view switch", l.tools]]) {
+      expect(inside(b, l.inner), `the ${name} is not wholly inside the window (${JSON.stringify(b)})`);
+    }
+    const bar = view === "globe" ? l.globeControls : l.controls;
+    expect(inside(bar, l.inner), `the ${view} control bar is not wholly inside the window (${JSON.stringify(bar)})`);
+    for (const [name, b] of [["brand", l.brand], ["search box", l.search]]) {
+      expect(apart(b, l.tools), `the ${name} overlaps the view switch`);
+      expect(apart(b, bar), `the ${name} overlaps the control bar`);
+    }
+    expect(apart(l.tools, bar), "the view switch overlaps the control bar");
+    expect(!/map-toolbar/.test(l.toolsParent || ""), `the view switch sits in a toolbar row (${l.toolsParent})`);
+    // Further down the page the header takes its solid ground back.
+    await page.locator("#grid").scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollTo(0, document.getElementById("grid").getBoundingClientRect().top + scrollY));
+    await page.waitForFunction(() => !document.body.classList.contains("header-over-atlas"), null, { timeout: 5000 })
+      .catch(() => expect(false, "body.header-over-atlas is still set with the grid at the top of the window"));
+    expect(!errors.length, errors.join("; "));
+    return context;
+  });
+}
+
+await check("at 1099x800 the switch and the control bar sit in toolbar rows around the map", async (expect) => {
+  const { context, page, errors } = await open("/", { width: 1099, height: 800 });
+  const l = await layout(page);
+  expect(/map-toolbar-top/.test(l.toolsParent || ""), `the view switch's parent is "${l.toolsParent}"`);
+  expect(/map-toolbar-bottom/.test(l.controlsParent || ""), `the control bar's parent is "${l.controlsParent}"`);
+  expect(l.tools && l.viewport && l.tools.bottom <= l.viewport.top + TOL, "the view switch is not above the map");
+  expect(l.controls && l.viewport && l.controls.top >= l.viewport.bottom - TOL, "the control bar is not below the map");
+  expect(l.overflow <= 0, `the page is ${l.overflow}px wider than the window`);
+  // And the tools go back over the map when the window grows.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForFunction(() => !/map-toolbar/.test(document.querySelector(".view-tools").parentElement.className), null, { timeout: 5000 })
+    .catch(() => expect(false, "the view switch stayed in its toolbar row at 1280px"));
+  expect(!errors.length, errors.join("; "));
+  return context;
+});
+
+await check("the full-screen class is in the markup, so nothing shifts when the scripts arrive", async (expect) => {
+  const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  expect(/<body[^>]*\bclass="[^"]*\batlas-full\b/.test(html), "index.html's <body> does not carry atlas-full");
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.__shift = 0;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if (!e.hadRecentInput) window.__shift += e.value;
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+  await page.goto(server.origin + "/", { waitUntil: "load" });
+  await page.waitForFunction(() => window.ATLAS_TEXT_READY === true && !!document.querySelector(".map-marker"));
+  await page.waitForTimeout(1000);
+  const shift = await page.evaluate(() => window.__shift);
+  expect(shift < 0.05, `cumulative layout shift ${shift.toFixed(3)} at 1440x900 (limit 0.05)`);
+  return context;
+});
+
+await server.stop();
+await browser.close();
+
+/* ---- Report ------------------------------------------------------------- */
+let failed = 0, pendingFailed = 0;
+for (const r of results) {
+  const ok = !r.problems.length;
+  if (ok && r.pending) {
+    console.log(`ok       ${r.name}\n           (listed as pending on ${r.pending}: it passes now, take it off PENDING)`);
+  } else if (ok) {
+    console.log(`ok       ${r.name}`);
+  } else if (r.pending && !strict) {
+    pendingFailed++;
+    console.log(`pending  ${r.name}\n           (needs ${r.pending})`);
+    for (const p of r.problems) console.log(`           - ${p}`);
+  } else {
+    failed++;
+    console.error(`FAILED   ${r.name}${r.pending ? ` (pending on ${r.pending}; --strict)` : ""}`);
+    for (const p of r.problems) console.error(`           - ${p}`);
+  }
+}
+console.log(
+  `\nshell checks ${failed ? "FAILED" : "OK"}: ${results.length - failed - pendingFailed} passed, ` +
+  `${failed} failed, ${pendingFailed} pending`
+);
+process.exit(failed ? 1 : 0);

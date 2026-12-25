@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { cpuMeter, cheapest, fmtCpu, timingCheck, checkFrameCpu, screenshotPath } from '../browser-harness.mjs';
 
 export async function runMapArtExtraChecks(browser, origin) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -20,6 +20,38 @@ export async function runMapArtExtraChecks(browser, origin) {
       else resolve({ avg: samples.reduce((a, b) => a + b, 0) / samples.length, p95: samples.sort((a, b) => a - b)[113], sentences, idleOn, layouts: window.ATLAS_MAP_DEBUG.mainThreadLayoutCalls() });
     }; requestAnimationFrame(tick);
   });
+  // What a frame costs the main thread, in CPU time and with no throttle
+  // (cpuMeter in ../browser-harness.mjs): monospace, then serif, each the
+  // cheaper of two samples taken on a full sea. These two are what the budgets
+  // judge, and they are taken in a page visit of their own so that nothing
+  // measured is also being checked; the throttled samples further down carry
+  // the counts.
+  let idleCpu, serifCpu;
+  {
+    const timing = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+    const timed = await timing.newPage();
+    try {
+      await timed.goto(origin);
+      await timed.waitForFunction(() => window.ATLAS_MAP_DEBUG?.workerActive());
+      await timed.waitForTimeout(600);
+      await timed.evaluate(() => window.ATLAS_MAP_ART.setSerif(false));
+      assert(await timed.evaluate(() => window.ATLAS_MAP_DEBUG.startIdle()), 'idle mode did not start on the timing page');
+      const full = () => timed.waitForFunction(() => {
+        const d = window.ATLAS_MAP_DEBUG.idleState();
+        return d.on && d.alpha === 1 && d.sentences === d.maxSentences;
+      });
+      const meter = await cpuMeter(timing, timed);
+      const cpuOf = async () => cheapest([await meter.measure(frames, undefined, 120), await meter.measure(frames, undefined, 120)]).cpu;
+      await full();
+      idleCpu = await cpuOf();
+      await timed.evaluate(() => window.ATLAS_MAP_ART.setSerif(true));
+      await timed.waitForFunction(() => window.ATLAS_MAP_ART.debug().base?.serif);
+      await full();
+      serifCpu = await cpuOf();
+      // Serif mode is remembered in localStorage; this context is discarded.
+      await meter.detach();
+    } finally { await timing.close(); }
+  }
   try {
     await page.goto(origin);
     await page.waitForFunction(() => window.ATLAS_MAP_DEBUG?.workerActive());
@@ -59,35 +91,47 @@ export async function runMapArtExtraChecks(browser, origin) {
     const serif = await page.evaluate(frames);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     const counts = sample => `${Math.min(...sample.sentences)}..${Math.max(...sample.sentences)}`;
-    console.log(`serif fluid at 4x CPU: avg ${serif.avg.toFixed(2)}ms, p95 ${serif.p95.toFixed(2)}ms, sentences ${counts(serif)}; idle at 4x CPU: avg ${idle.avg.toFixed(2)}ms, p95 ${idle.p95.toFixed(2)}ms, sentences ${counts(idle)}; unthrottled vsync: avg ${baseline.avg.toFixed(2)}ms, p95 ${baseline.p95.toFixed(2)}ms; main-thread layouts ${serif.layouts}`);
+    console.log(`serif fluid at 4x CPU: avg ${serif.avg.toFixed(2)}ms, p95 ${serif.p95.toFixed(2)}ms, sentences ${counts(serif)}; idle at 4x CPU: avg ${idle.avg.toFixed(2)}ms, p95 ${idle.p95.toFixed(2)}ms, sentences ${counts(idle)}; unthrottled vsync: avg ${baseline.avg.toFixed(2)}ms, p95 ${baseline.p95.toFixed(2)}ms (intervals, not judged); main-thread layouts ${serif.layouts}`);
+    console.log(`serif fluid, main thread (${serifCpu.domain}, 1x CPU, cheaper of 2): ${fmtCpu(serifCpu)}; monospace idle: ${fmtCpu(idleCpu)}`);
     assert(sentenceCount > 0, 'no sentences adrift');
     for (const [name, sample] of [['idle', idle], ['serif', serif]]) {
       assert(sample.idleOn.every(Boolean), `${name} sample ended idle mode`);
-      // Both samples start on a full sea. One sentence finishing its drift
-      // inside the three seconds a sample takes is the sea working, not the
-      // workload changing; two would mean the two timings are no longer
-      // comparable, which is the whole point of the assertion.
-      assert(sample.sentences.every(n => n >= sentenceCount - 1), `${name} workload changed: ${counts(sample)} sentences, expected ${sentenceCount}`);
+      // Both samples start on a full sea, and the sentence counts are printed
+      // above. They used to be asserted too ("at most one sentence may finish
+      // its drift during a sample"), because the two throttled interval
+      // timings were compared with each other and had to be of the same
+      // workload. Those intervals are no longer judged — the budgets read the
+      // CPU samples taken on the timing page — and a throttled sample lasts
+      // six seconds or more, long enough for two sentences to reach the far
+      // coast on an ordinary run, so the assertion had become a coin toss
+      // guarding nothing. What these samples still prove is below: idle mode
+      // stayed on, and no layout ran on the main thread.
     }
     assert.equal(serif.layouts, 0, 'serif fluid performed main-thread layout');
     assert.equal(idle.layouts, 0, 'idle mode performed main-thread layout');
-    // Both the relative idle comparison and the absolute 2x vsync ceiling
-    // must pass, for the average and the tail of the frame distribution.
-    // Under a 4x throttle every frame lands on a whole vsync quantum, so the
-    // tail sits exactly on the two-frame line (33.4ms) when it holds 30fps;
-    // the ceiling allows 1ms of rAF timestamp jitter so that line is inclusive.
-    const ceiling = baseline.avg * 2 + 1;
-    for (const metric of ['avg', 'p95']) {
-      assert(serif[metric] <= idle[metric] * 1.25, `serif ${metric} ${serif[metric].toFixed(2)}ms exceeds 1.25x idle ${idle[metric].toFixed(2)}ms`);
-      assert(serif[metric] <= ceiling, `serif ${metric} ${serif[metric].toFixed(2)}ms exceeds 2x vsync ${ceiling.toFixed(2)}ms`);
+    // Timing budgets (ATLAS_TIMING decides what a miss means): what the serif
+    // sea may cost the main thread next to the monospace sea beside it, and
+    // the absolute per-frame budget on its own. Both used to be frame
+    // intervals at a 4x throttle ("serif within 1.25x of idle"), where every
+    // frame lands on a whole vsync and the two seas read the same unless one
+    // of them crossed a quantum. In CPU time the difference is visible: over
+    // three runs on the calibration machine serif cost 1.13-1.31 times the
+    // monospace script (3.72-3.87ms against 2.85-3.42ms) and 1.08-1.21 times
+    // its tasks (10.84-12.22ms against 9.26-11.32ms). The ratios allow that
+    // much and a little more; a serif path that doubled its work would not fit.
+    const SERIF_OVER_MONO = { script: 1.5, task: 1.35 };
+    for (const key of ['script', 'task']) {
+      timingCheck(serifCpu[key] <= idleCpu[key] * SERIF_OVER_MONO[key], `serif ${key} ${serifCpu[key].toFixed(2)}ms per frame exceeds ${SERIF_OVER_MONO[key]}x monospace idle ${idleCpu[key].toFixed(2)}ms`);
     }
-    await mkdir('docs/screenshots', { recursive: true });
-    await page.screenshot({ path: 'docs/screenshots/phase8-serif.png' });
+    checkFrameCpu('serif idle frame', serifCpu);
+    // Pictures go to test-results/screenshots/ unless ATLAS_UPDATE_SCREENSHOTS=1
+    // asks for the committed copies in docs/screenshots/ to be refreshed.
+    await page.screenshot({ path: screenshotPath('phase8-serif.png') });
     // The same serif atlas close up, where the glyphs are legible as type.
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(2.5));
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.settle());
     await page.waitForTimeout(300);
-    await page.screenshot({ path: 'docs/screenshots/phase8-serif-zoom.png' });
+    await page.screenshot({ path: screenshotPath('phase8-serif-zoom.png') });
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(1));
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.settle());
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.stopIdle());
@@ -96,7 +140,7 @@ export async function runMapArtExtraChecks(browser, origin) {
       const shaped = await (await page.waitForFunction(id => { const d = window.ATLAS_MAP_ART.debug(); return d.result?.id === id ? d.result : false; }, shot[0])).jsonValue();
       assert.equal(shaped.mode, 'country', shot[0] + ' did not fill its country');
       await page.waitForTimeout(400);
-      await page.screenshot({ path: 'docs/screenshots/' + shot[1] + '.png' });
+      await page.screenshot({ path: screenshotPath(shot[1] + '.png') });
     }
     await page.evaluate(() => window.ATLAS_MAP_ART.route({ lat: -35, lon: -130 }, 'shibuya-crossing'));
     await page.waitForFunction(() => window.ATLAS_MAP_ART.debug().result?.mode === 'route');
@@ -158,7 +202,7 @@ export async function runMapArtExtraChecks(browser, origin) {
       assert.equal(await p.evaluate(() => window.ATLAS_MAP_DEBUG.startIdle()), false);
       assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal overflow');
       if (options.viewport.width === 390) await p.waitForTimeout(200);
-      if (options.viewport.width === 390) await p.screenshot({ path: 'docs/screenshots/phase7-phone.png' });
+      if (options.viewport.width === 390) await p.screenshot({ path: screenshotPath('phase7-phone.png') });
       console.log(`map art ${options.reducedMotion || 'phone'}: complete story as a ${out.result.mode}, serif toggle, no idle, no horizontal overflow OK`);
     } finally { await c.close(); }
   }

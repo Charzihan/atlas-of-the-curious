@@ -34,8 +34,11 @@ test('place hashes are decoded and malformed paths are rejected', () => {
   for (const hash of ['', '#/', '#/place/', '#/place/a/b', '#/place/%', '#/place/%2F', '#/place/a?b', '#/place/a#b', '#/place/../', '#/place/%00']) assert.equal(parsePlaceHash(hash), null, hash);
 });
 
-test('all 40 atlas coordinates project; perspective horizon hides the far side', () => {
-  assert.equal(places.length, 40);
+test('all atlas coordinates project; perspective horizon hides the far side', () => {
+  // Every place in the dataset, however many there are: the count is the
+  // dataset's to state (scripts/validate-data.mjs holds index.html to it).
+  assert.ok(places.length > 0);
+  assert.equal(places.length, win.ATLAS_DATA.places.length);
   const home = places.find(place => place.id === 'salar-de-uyuni');
   assert.equal(home.latitude, -19.917);
   assert.equal(home.longitude, -67.846);

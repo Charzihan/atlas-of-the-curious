@@ -3,7 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { startServer, launchChromium } from '../browser-harness.mjs';
+import { startServer, launchChromium, timingCheck, describeTimingMode } from '../browser-harness.mjs';
 import { buildStandalone } from './standalone.mjs';
 
 function assertSilhouetteContainment(snapshot) {
@@ -211,6 +211,7 @@ function summarizeTiming(samples) {
 }
 
 let server, browser;
+console.log(describeTimingMode());
 try {
   const standalone = await buildStandalone();
   server = await startServer();
@@ -319,11 +320,15 @@ try {
   assert.ok(serifRotation.every(sample => sample.serifActive && sample.lod === 2 && sample.labels));
   // Report observed fps for each mode; 52 fps Serif versus 60 fps mono is not
   // equivalent performance. Gate the tail latency, not a rounded fps display.
+  // Timing budgets go through timingCheck, so ATLAS_TIMING=report turns a miss
+  // into a warning (see scripts/browser-harness.mjs). cpuMs is the engine's own
+  // stopwatch around projection and render; intervalMs is the display pipeline
+  // and is the one a busy or GPU-less machine moves.
   for (const [mode, measured] of [['Mono', timing], ['Serif', serifTiming]]) {
-    assert.ok(measured.cpuMs.p95 < 33.4, `${mode} p95 CPU submission stays below 33.4 ms`);
-    assert.ok(measured.intervalMs.p95 < 50, `${mode} p95 frame interval stays below 50 ms`);
+    timingCheck(measured.cpuMs.p95 < 33.4, `${mode} p95 CPU submission ${measured.cpuMs.p95.toFixed(2)} ms is not below 33.4 ms`);
+    timingCheck(measured.intervalMs.p95 < 50, `${mode} p95 frame interval ${measured.intervalMs.p95.toFixed(2)} ms is not below 50 ms`);
   }
-  assert.ok(serifTiming.cpuMs.p95 <= Math.max(8, timing.cpuMs.p95 * 1.35), 'Serif keeps the mono p95 CPU budget within 35% (8 ms floor)');
+  timingCheck(serifTiming.cpuMs.p95 <= Math.max(8, timing.cpuMs.p95 * 1.35), `Serif p95 CPU ${serifTiming.cpuMs.p95.toFixed(2)} ms is more than 35% over mono ${timing.cpuMs.p95.toFixed(2)} ms (8 ms floor)`);
   await page.locator('#rotate-toggle').click();
   await page.locator('#serif-toggle').uncheck();
   await page.waitForFunction(() => !EARTHXT_DEBUG.snapshot().serifActive);
@@ -451,9 +456,9 @@ try {
   console.log('Coastlines places timing:', JSON.stringify(placeBudget));
   assert.ok(placeTiming.every(sample => sample.labelledPlaces >= max - 1 || sample.visibleMarkersDropped),
     `labelled places stay within one of the sample maximum unless markers leave that frame (min ${min}, max ${max})`);
-  assert.ok(placeBudget.placeLabelMs < 2, 'p95 place placement stays within the 2 ms budget');
-  assert.ok(placeBudget.cpuMs < 33.4, 'p95 CPU submission stays within the 33.4 ms smoke budget');
-  assert.ok(placeBudget.intervalMs < 50, 'p95 frame interval stays below 50 ms');
+  timingCheck(placeBudget.placeLabelMs < 2, `p95 place placement ${placeBudget.placeLabelMs.toFixed(2)} ms is over the 2 ms budget`);
+  timingCheck(placeBudget.cpuMs < 33.4, `p95 CPU submission ${placeBudget.cpuMs.toFixed(2)} ms is over the 33.4 ms smoke budget`);
+  timingCheck(placeBudget.intervalMs < 50, `p95 frame interval ${placeBudget.intervalMs.toFixed(2)} ms is not below 50 ms`);
   await page.locator('#rotate-toggle').click();
   // Dist intentionally ships only the globe; intercept the atlas destination
   // to assert its URL. smoke-nav exercises the combined site's real dialog.

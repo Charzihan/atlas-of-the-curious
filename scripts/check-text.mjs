@@ -4,7 +4,7 @@
    well-formed, but not that its name fits in a card. That needs a real font
    engine, so this script starts the dev server, opens test/text-check.html in
    headless Chromium and reports what the page measured through the font-role
-   registry in css/style.css.
+   registry in css/fonts.css.
 
    Phase 4 adds a second page, test/locale-check.html: the same string laid out
    by pretext (under its own locale) and by the browser, at three widths, for a
