@@ -1841,3 +1841,13 @@ html { scroll-padding-top: 92px; }
 }
 #place-dialog :is(.ghost-btn, .icon-btn, .notebook-btn, .notebook-input):focus-visible,
 .reader :is(.reader-btn, .icon-btn):focus-visible { outline-offset: 1px; }
+
+/* ---------- Pointer targets ---------- */
+/* The card's two small controls and the dialog's globe link draw 19px tall.
+   Each answers a 25px target through a pseudo-element, so no text moves and
+   no measured height changes; the field-note link is only as wide as its
+   words, so its box no longer lies under the More / Less button. */
+.card-more { align-self: flex-start; }
+.card-more, .dialog-globe { position: relative; }
+.card-more::after, .dialog-globe::after { content: ""; position: absolute; inset: -3px 0; }
+.card-toggle::after { content: ""; position: absolute; inset: -3px -6px; }
