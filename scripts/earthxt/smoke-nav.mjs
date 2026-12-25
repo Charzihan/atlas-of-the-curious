@@ -262,7 +262,7 @@ try {
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     let failing = true;
-    await page.route('**/earthxt/data/world.bin', route => failing ? route.fulfill({ status: 503, body: '' }) : route.continue());
+    await page.route('**/earthxt/data/world.bin*', route => failing ? route.fulfill({ status: 503, body: '' }) : route.continue());
     await page.goto(`${server.origin}/#/globe`);
     const notice = page.locator('#data-error');
     await notice.waitFor({ state: 'visible' });
