@@ -32,7 +32,7 @@ const still = () => reducedMotion.matches || document.documentElement.dataset.mo
 const state = { ...HOME, targetDistance: HOME.distance, autoRotate: !still(), source: 'earth', labels: true, grid: false, serif: false };
 let geography = null, renderer, level = selectLOD(distanceToZoom(state.distance));
 let dirty = true, lastTime = 0, lastOceanPhase = -1, frameId = 0, metricTime = 0, renderedFrames = 0;
-let metricTimer = 0, oceanTimer = 0, serifResize = 0;
+let metricTimer = 0, oceanTimer = 0, serifResize = 0, globeName = '', reportedCamera = '';
 let fps = 0, projectionSum = 0, renderSum = 0, averageProjection = 0, averageRender = 0;
 let labelSum = 0, averageLabels = 0, frameNumber = 0;
 const pointers = new Map();
@@ -131,7 +131,13 @@ function updateMetrics() {
   setText('metric-glyphs', number.format(metrics.visibleGlyphs));
   setText('metric-altitude', number.format((state.distance - 1) * EARTH_RADIUS_KM));
   setText('metric-data', geography ? `${(geography.loadedBytes / 1024 / 1024).toFixed(2)} MB` : 'Synthetic');
-  $('globe').setAttribute('aria-label', `Text globe, ${state.source === 'earth' ? 'Earth' : 'synthetic geography'}, ${level.name.toLowerCase()} detail, centered at ${coordinates}.`);
+  // The canvas's name says where the globe has come to rest. It is not
+  // rewritten while the globe moves: a name that changes every second can be
+  // read out again and again by a screen reader with focus on the globe.
+  const camera = `${state.latitude} ${state.longitude} ${state.distance}`, moving = camera !== reportedCamera && !state.autoRotate;
+  reportedCamera = camera;
+  const name = `Text globe, ${state.source === 'earth' ? 'Earth' : 'synthetic geography'}, ${level.name.toLowerCase()} detail, ${state.autoRotate ? 'turning' : `centered at ${coordinates}`}.`;
+  if (!moving && name !== globeName) $('globe').setAttribute('aria-label', globeName = name);
   if ($('debug-panel') && !$('debug-panel').hidden) {
     const values = {
       'Rendered frames': `${Math.round(fps)} fps`,

@@ -185,6 +185,10 @@ try {
     await page.waitForFunction(() => window.EARTHXT_DEBUG?.snapshot().visibleGlyphs > 500);
     assert.equal(await page.evaluate(() => EARTHXT_DEBUG.snapshot().autoRotate), true);
     await turning('the globe turns while it is in view');
+    // Its accessible name holds still while it turns.
+    const names = new Set();
+    for (let sample = 0; sample < 4; sample++) { names.add(await page.locator('#globe').getAttribute('aria-label')); await page.waitForTimeout(350); }
+    assert.deepEqual([...names], ['Text globe, Earth, planet detail, turning.']);
     // Down among the cards, past the last of the stage.
     await page.evaluate(() => scrollTo(0, document.getElementById('globe-stage').getBoundingClientRect().bottom + scrollY + 40));
     assert.ok(await page.evaluate(() => document.getElementById('globe-stage').getBoundingClientRect().bottom < 0));
@@ -237,6 +241,8 @@ try {
     await page.locator('#globe').focus();
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(n => EARTHXT_DEBUG.snapshot().frameNumber > n, await frame() - 1);
+    // At rest the name says where the globe is centred.
+    await page.waitForFunction(() => /^Text globe, Earth, planet detail, centered at [\d.]+° [NS]\s+[\d.]+° [EW]\.$/.test(document.getElementById('globe').getAttribute('aria-label')));
     // With motion running but rotation off, only the ocean's shimmer wakes
     // it: a frame every 900 ms, not sixty empty ones a second.
     await page.locator('#motion-toggle').click();
@@ -287,7 +293,7 @@ try {
     await context.close();
   }
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, dialog and marker links, place card clear of its ring, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
+  console.log('PASS: desktop/mobile flat ↔ globe switch on one page, Back, paused hidden globe, no frames while scrolled away or under the reader or a field note, a sleeping frame loop, a steady canvas name, dialog and marker links, place card clear of its ring, old-URL redirect, geography failure notice and retry, shared filter and palette, reopen, cooperative wheel, pause motion, no console/page errors.');
 } catch (error) {
   console.error(`Globe navigation smoke failed: ${error.message}`);
   process.exitCode = 1;
