@@ -141,7 +141,11 @@
   });
   window.addEventListener("pagehide", function () { setScrollRestoration("auto"); });
   // js/reader.js leaves its own route when the book is closed from inside.
-  window.ATLAS_LEAVE_NOTE = function (base) { leaveNoteRoute(base, false); };
+  // Where the entry cannot be rewritten (file://) it navigates, as it did.
+  window.ATLAS_LEAVE_NOTE = function (base) {
+    leaveNoteRoute(base, false);
+    if (NOTE_HASH.test(location.hash || "")) location.hash = base;
+  };
 
   // The tab's title follows the route, so history, bookmarks and a row of
   // tabs tell one note from another. The bare page keeps the title it was
