@@ -283,6 +283,16 @@ try {
   const timing = summarizeTiming(rotation.samples);
   await writeFile(new URL('../../test-results/earthxt/countries-timing.json', import.meta.url), JSON.stringify({ timing, ...rotation }, null, 2) + '\n');
   console.log('Countries auto-rotation timing:', JSON.stringify(timing));
+  // Serif asked for while the globe turns: the palette must still arrive,
+  // although a turning globe may leave no idle time to measure it in.
+  assert.equal((await snapshot()).autoRotate, true);
+  await page.locator('#serif-toggle').check();
+  await page.waitForFunction(() => EARTHXT_DEBUG.snapshot().serifActive, null, { timeout: 5000 })
+    .catch(() => assert.fail('the Serif palette arrives within 5 s on a turning globe'));
+  assert.equal((await snapshot()).autoRotate, true);
+  assert.equal(await page.locator('#serif-toggle').getAttribute('aria-busy'), 'false');
+  await page.locator('#serif-toggle').uncheck();
+  await page.waitForFunction(() => !EARTHXT_DEBUG.snapshot().serifActive);
   await page.locator('#rotate-toggle').click();
   assertSilhouetteContainment(await page.evaluate(() => EARTHXT_DEBUG.snapshot({ includeGeometry: true })));
   await assertSerifToggle(page);
@@ -496,7 +506,7 @@ try {
   assert.ok(await offlineCard.isVisible());
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(errors, []);
-  console.log('PASS: deployed subpath, all LODs, drag, wheel, zoom limits, silhouette name containment, rotation timing, row runs pixel-identical to single cells, Serif glyphs/placement/performance, labels toggle, source modes, keyboard, dialogs, reduced motion, mobile layout, touch rotation/pinch/cancel, load-error fallback, and standalone file without HTTP access.');
+  console.log('PASS: deployed subpath, all LODs, drag, wheel, zoom limits, silhouette name containment, rotation timing, row runs pixel-identical to single cells, Serif glyphs/placement/performance and arrival while turning, labels toggle, source modes, keyboard, dialogs, reduced motion, mobile layout, touch rotation/pinch/cancel, load-error fallback, and standalone file without HTTP access.');
   console.log('Browser captures: test-results/earthxt/');
 } catch (error) {
   console.error(`Earthxt browser smoke failed: ${error.message}`);

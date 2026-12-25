@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { createMapArtEngine, flowPreparationCount } from '../../js/map-art.js';
 import { readFontRoles, readFontFamily, readMapStoryFamily } from '../../js/text.js';
-import { InkPaletteCache } from '../../earthxt/ink-palette.js';
+import { InkPaletteCache, scheduleMeasurement } from '../../earthxt/ink-palette.js';
 import { TextRenderer } from '../../earthxt/renderer.js';
 import { PlaceLayer } from '../../earthxt/place-layer.js';
 import { globePlaces } from '../../earthxt/places.js';
@@ -108,6 +108,47 @@ test('idle preparation respects the available slice and unavailable palettes are
   assert.equal(builds, 1);
   const failed = new InkPaletteCache(() => { throw new Error('no canvas'); });
   assert.match((await failed.prepare(fonts.serif, 8, 11, 1)).reason, /no canvas/);
+});
+
+test('a globe that leaves no idle time still gets its palette: timed-out idle callbacks measure one slice', async () => {
+  const previous = globalThis.requestIdleCallback, idle = [];
+  globalThis.requestIdleCallback = (callback, options) => idle.push({ callback, options });
+  try {
+    const request = { family: fonts.serif, charW: 8, lineH: 12, size: 12, dpr: 1, cols: 1, rows: 1 };
+    const busy = { didTimeout: true, timeRemaining: () => 0 };
+    // The engine's own scheduling never measures on an expired deadline.
+    const starved = createMapArtEngine(), tasks = [];
+    starved.paletteAsync({ ...request, lineH: 13 }, task => tasks.push(task));
+    let before = inkReads;
+    for (let turn = 0; turn < 50; turn++) tasks.shift()(busy);
+    assert.equal(inkReads, before, 'without a granted slice a saturated page starves the palette');
+    // The globe's scheduling sets a timeout and grants each late callback a slice.
+    const pending = createMapArtEngine().paletteAsync(request, scheduleMeasurement);
+    let settled = false, turns = 0;
+    pending.then(() => { settled = true; });
+    before = inkReads;
+    assert.equal(idle.length, 1);
+    assert.equal(inkReads, before, 'still nothing is measured in the calling task');
+    while (!settled) {
+      assert.ok(idle.length === 1 && turns++ < 5000, 'one pending callback at a time, and an end');
+      const { callback, options } = idle.shift();
+      assert.ok(options.timeout > 0 && options.timeout <= 200, 'the idle request carries a short timeout');
+      const start = performance.now();
+      callback(busy);
+      assert.ok(performance.now() - start < 50, 'a forced slice is short');
+      await Promise.resolve();
+    }
+    assert.ok(inkReads > before);
+    const palette = await pending;
+    assert.equal(palette.usable, true);
+    assert.deepEqual(createMapArtEngine().palette(request), palette, 'forced slices measure the same palette');
+    // With idle time to spare the real deadline is passed through untouched.
+    const spare = { didTimeout: false, timeRemaining: () => 40 };
+    let seen;
+    scheduleMeasurement(deadline => { seen = deadline; });
+    idle.shift().callback(spare);
+    assert.equal(seen, spare);
+  } finally { if (previous === undefined) delete globalThis.requestIdleCallback; else globalThis.requestIdleCallback = previous; }
 });
 
 test('standalone bundle executes the same lazy palette without workers or network', async () => {

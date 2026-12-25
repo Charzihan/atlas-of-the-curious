@@ -9,10 +9,25 @@ function paletteKey(request) {
   return JSON.stringify([request.family, request.charW, request.lineH, request.dpr]);
 }
 
+// The palette is measured in idle time, a few glyphs per callback. A turning
+// globe can leave a frame no idle time at all, and the palette would never
+// arrive: an idle callback that has waited IDLE_TIMEOUT ms is run anyway, with
+// a deadline that grants it one short slice (paletteAsync measures for at
+// most 2 ms of it). The caller still never measures synchronously.
+const IDLE_TIMEOUT = 60, FORCED_SLICE = 4;
+export function scheduleMeasurement(callback) {
+  if (typeof requestIdleCallback !== 'function') { setTimeout(callback, 0); return; }
+  requestIdleCallback(deadline => {
+    if (!deadline.didTimeout) { callback(deadline); return; }
+    const start = performance.now();
+    callback({ didTimeout: true, timeRemaining: () => Math.max(0, FORCED_SLICE - (performance.now() - start)) });
+  }, { timeout: IDLE_TIMEOUT });
+}
+
 export class InkPaletteCache {
   constructor(build) {
     const engine = createMapArtEngine();
-    this.build = build || (request => engine.paletteAsync(request));
+    this.build = build || (request => engine.paletteAsync(request, scheduleMeasurement));
     this.entries = new Map();
   }
   get(family, cellWidth, cellHeight, dpr) {
