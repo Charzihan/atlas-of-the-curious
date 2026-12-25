@@ -131,6 +131,8 @@ export class TextRenderer {
     if (!this.context) throw new Error('This browser cannot create a 2D text canvas.');
     this.labelLayer = labelLayer;
     this.labelNodes = new Map();
+    this.labelOrder = new WeakMap();
+    this.pills = new Map();
     this.viewport = { width: 1, height: 1, focal: 1 };
     this.metrics = { visibleGlyphs: 0, totalGlyphs: 0, projectionMs: 0, renderMs: 0, labelMs: 0, placeLabelMs: 0, placeRenderMs: 0, visibleMarkers: 0, labelledPlaces: 0, visibleLabels: 0, silhouetteLabels: 0, fallbackLabels: 0 };
     this.cells = new Uint8Array(MAX_CELLS);
@@ -438,6 +440,8 @@ export class TextRenderer {
     const placeStart = performance.now();
     const placeMetrics = this.places?.draw(ctx, camera, level, this.viewport, this.grid, this.blockedCells,
       options.labels, options.places !== false) || { visibleMarkers: 0, labelledPlaces: 0 };
+    // The frame's last canvas call is behind us: now the pills may move.
+    this.commitPills();
     const placeRenderMs = performance.now() - placeStart;
     const labelMs = performance.now() - labelStart;
     const silhouetteLabels = this.labelPlacements.filter(label => label.mode === 'silhouette').length;
@@ -447,9 +451,12 @@ export class TextRenderer {
       serifActive: Boolean(ink), textCalls, rowRuns: Boolean(runs) };
     return this.metrics;
   }
+  // Canvas names are drawn here; pills (DOM) are only decided here and written
+  // by commitPills once the frame's canvas work is over. A write to the page
+  // between two canvas text calls makes the browser restyle for the second.
   drawLabels(camera, level, geography, enabled) {
-    for (const node of this.labelNodes.values()) node.hidden = true;
     this.labelPlacements = [];
+    this.pills = new Map();
     if (!enabled || !level.labels) return 0;
     const occupied = [...this.exclusions], { width, height, focal } = this.viewport;
     const radiusSquared = focal * focal / (camera.distance * camera.distance - 1);
@@ -463,7 +470,10 @@ export class TextRenderer {
     ctx.fillStyle = LABEL_INK;
     if (this.nativeSpacing) ctx.letterSpacing = `${role.letterSpacing}px`;
     const safe = { x: 32, y: 60, width: width - 96, height: height - 150 };
-    const labels = [...geography.labels()].sort((a, b) => a.rank - b.rank || a.id - b.id);
+    // Rank order, sorted once per country list rather than every frame.
+    const countries = geography.labels();
+    let labels = this.labelOrder.get(countries);
+    if (!labels) this.labelOrder.set(countries, labels = [...countries].sort((a, b) => a.rank - b.rank || a.id - b.id));
     for (const country of labels) {
       const point = project(latLonToCartesian(country.latitude, country.longitude), camera, this.viewport);
       if (!point.visible) continue;
@@ -499,21 +509,31 @@ export class TextRenderer {
       const farY = Math.abs(py - height / 2) + box.height / 2;
       if (farX * farX + farY * farY > radiusSquared) continue;
       if (occupied.some(other => box.x < other.x + other.width + 12 && box.x + box.width + 12 > other.x && box.y < other.y + other.height + 8 && box.y + box.height + 8 > other.y)) continue;
-      let item = this.labelNodes.get(country.id);
+      const name = country.name.toUpperCase();
+      occupied.push(box);
+      this.pills.set(country.id, { name, width: measured.width, transform: `translate(${px}px, ${py}px) translate(-50%, -50%)` });
+      this.labelPlacements.push({ id: country.id, name, mode: 'pill', box });
+    }
+    return this.labelPlacements.length;
+  }
+  // One node per country that ever needed a pill. Only what changed since
+  // the last frame is written: a pill that stays put costs nothing.
+  commitPills() {
+    for (const [id, pill] of this.pills) {
+      let item = this.labelNodes.get(id);
       if (!item) {
         item = document.createElement('span');
         item.className = 'country-label';
-        item.textContent = country.name.toUpperCase();
+        item.textContent = pill.name;
+        item.hidden = true;
         this.labelLayer.append(item);
-        this.labelNodes.set(country.id, item);
+        this.labelNodes.set(id, item);
       }
-      item.labelWidth = measured.width;
-      occupied.push(box);
-      item.style.transform = `translate(${px}px, ${py}px) translate(-50%, -50%)`;
-      item.hidden = false;
-      this.labelPlacements.push({ id: country.id, name: item.textContent, mode: 'pill', box });
+      item.labelWidth = pill.width;
+      if (item.placedAt !== pill.transform) { item.placedAt = pill.transform; item.style.transform = pill.transform; }
+      if (item.hidden) item.hidden = false;
     }
-    return this.labelPlacements.length;
+    for (const [id, item] of this.labelNodes) if (!item.hidden && !this.pills.has(id)) item.hidden = true;
   }
   // Copy only on explicit inspection, never in the frame loop. Callers cannot
   // mutate the reusable country buffer or the renderer's placement records.

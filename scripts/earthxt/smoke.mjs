@@ -413,7 +413,16 @@ try {
   await page.keyboard.press('Escape');
   assert.ok(!(await card.isVisible()));
   // Real rotation timing with routed place names enabled, at a fixed viewport.
+  // A frame writes to the page (marker buttons, pills) only after its last
+  // canvas call, so the browser restyles the document about once per frame,
+  // not once per marker: counted over the same two seconds.
+  const performanceMetrics = await context.newCDPSession(page);
+  await performanceMetrics.send('Performance.enable');
+  const styleWork = async () => ({
+    recalcs: (await performanceMetrics.send('Performance.getMetrics')).metrics.find(metric => metric.name === 'RecalcStyleCount').value,
+    frames: (await snapshot()).frameNumber });
   await page.locator('#rotate-toggle').click();
+  const styleBefore = await styleWork();
   const placeTiming = await page.evaluate(async () => {
     const samples = [], start = performance.now();
     let previous = 0, frame = -1, visible = 0;
@@ -429,6 +438,10 @@ try {
     return samples;
   });
   assert.ok(placeTiming.length > 1);
+  const styleAfter = await styleWork();
+  const recalcsPerFrame = (styleAfter.recalcs - styleBefore.recalcs) / (styleAfter.frames - styleBefore.frames);
+  assert.ok(styleAfter.frames - styleBefore.frames > 1 && recalcsPerFrame <= 2,
+    `a turning globe with ${placeTiming.at(-1).visibleMarkers} markers restyles the page ${recalcsPerFrame.toFixed(2)} times per drawn frame (at most 2)`);
   const min = Math.min(...placeTiming.map(sample => sample.labelledPlaces));
   const max = Math.max(...placeTiming.map(sample => sample.labelledPlaces));
   const visible = placeTiming.map(sample => sample.visibleMarkers);
@@ -506,7 +519,7 @@ try {
   assert.ok(await offlineCard.isVisible());
   assert.deepEqual(externalRequests, []);
   assert.deepEqual(errors, []);
-  console.log('PASS: deployed subpath, all LODs, drag, wheel, zoom limits, silhouette name containment, rotation timing, row runs pixel-identical to single cells, Serif glyphs/placement/performance and arrival while turning, labels toggle, source modes, keyboard, dialogs, reduced motion, mobile layout, touch rotation/pinch/cancel, load-error fallback, and standalone file without HTTP access.');
+  console.log('PASS: deployed subpath, all LODs, drag, wheel, zoom limits, silhouette name containment, rotation timing, row runs pixel-identical to single cells, Serif glyphs/placement/performance and arrival while turning, labels toggle, source modes, keyboard, dialogs, reduced motion, mobile layout, touch rotation/pinch/cancel, one restyle per frame, load-error fallback, and standalone file without HTTP access.');
   console.log('Browser captures: test-results/earthxt/');
 } catch (error) {
   console.error(`Earthxt browser smoke failed: ${error.message}`);

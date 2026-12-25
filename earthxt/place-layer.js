@@ -6,6 +6,12 @@ import { createPlaceRouter, projectPlaces } from './places.js';
 import { categoryGlyph } from '../js/category-colors.js';
 
 const MAX_LEADER = 80;
+// Move a marker button, writing its style only when the position changed.
+function place(node, transform) {
+  if (node.placedAt === transform) return;
+  node.placedAt = transform;
+  node.style.transform = transform;
+}
 
 export class PlaceLayer {
   constructor(stage, layer, places, roles, colors, { standalone = false, onInspect = () => {},
@@ -243,12 +249,9 @@ export class PlaceLayer {
     ctx.textBaseline = 'middle';
     if (nativeSpacing) ctx.letterSpacing = '0px';
     for (const marker of this.markers) {
-      const node = this.nodes.get(marker.id);
-      node.hidden = !marker.visible || clustered.has(marker.id);
       if (!marker.visible) continue;
-      if (clustered.has(marker.id)) { visibleMarkers++; continue; }
       visibleMarkers++;
-      node.style.transform = `translate(${marker.x}px, ${marker.y}px) translate(-50%, -50%)`;
+      if (clustered.has(marker.id)) continue;
       // The atlas marker: a ground-coloured disc in a category ring, with a
       // bright core. Places outside the atlas filter fade to background.
       const color = this.colors.get(this.byId.get(marker.id).category);
@@ -266,6 +269,15 @@ export class PlaceLayer {
     }
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
+    // The frame's canvas work ends here. Marker and cluster buttons move only
+    // now, and only where something changed: a write to the page between two
+    // canvas text calls makes the browser restyle the document for the second.
+    for (const marker of this.markers) {
+      const node = this.nodes.get(marker.id), shown = marker.visible && !clustered.has(marker.id);
+      if (node.hidden === shown) node.hidden = !shown;
+      if (shown) place(node, `translate(${marker.x}px, ${marker.y}px) translate(-50%, -50%)`);
+    }
+    this.commitClusters();
     this.positionCard();
     this.drawMetrics.visibleMarkers = visibleMarkers;
     this.drawMetrics.labelledPlaces = this.labels.length;
@@ -274,26 +286,16 @@ export class PlaceLayer {
   }
   categoryLabel(id) { return this.categoryLabels.get(id) || ''; }
   /** Rings that would overlap merge into one count that zooms toward its
-   * places (`onCluster`); returns the merged ids. */
+   * places (`onCluster`); returns the merged ids. Only the canvas is touched
+   * here: the clusters' buttons follow in commitClusters, after the frame's
+   * last canvas call. */
   clusterMarkers(ctx, level) {
-    const merged = new Set(), live = new Set();
-    const retire = () => {
-      // A cluster that dissolved while focused hands focus to the globe.
-      for (const [key, button] of this.clusterByKey) {
-        if (live.has(key)) continue;
-        if (button === document.activeElement) {
-          this.restoring = true;
-          this.stage.querySelector('canvas')?.focus({ preventScroll: true });
-          this.restoring = false;
-        }
-        button.remove();
-        this.clusterByKey.delete(key);
-      }
-    };
+    const merged = new Set();
+    this.liveClusters = new Map();
     // Merge wherever rings would overlap: wide apart at planet scale, ring
     // against ring closer in; the closest detail is where they separate.
     const reach = level.index === 0 ? 15 : level.labels ? 0 : 14;
-    if (!this.onCluster || !reach) { retire(); return merged; }
+    if (!this.onCluster || !reach) return merged;
     const groups = [];
     for (const marker of this.markers) {
       if (!marker.visible || this.dimmed.has(marker.id)) continue;
@@ -309,7 +311,7 @@ export class PlaceLayer {
       // A cluster is its membership, so a focused one keeps its places while
       // the globe turns beneath it.
       const key = group.members.map(member => member.id).sort().join('|');
-      live.add(key);
+      this.liveClusters.set(key, group);
       for (const member of group.members) merged.add(member.id);
       ctx.beginPath();
       ctx.arc(group.x, group.y, 9, 0, Math.PI * 2);
@@ -324,6 +326,14 @@ export class PlaceLayer {
       ctx.textBaseline = 'middle';
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
       ctx.fillText(String(group.members.length), group.x, group.y + 0.5);
+    }
+    ctx.textAlign = 'left';
+    return merged;
+  }
+  /** One button per cluster drawn this frame, created before the clusters
+   * that dissolved are retired (a focused one hands focus to the globe). */
+  commitClusters() {
+    for (const [key, group] of this.liveClusters) {
       let button = this.clusterByKey.get(key);
       if (!button) {
         button = document.createElement('button');
@@ -333,18 +343,26 @@ export class PlaceLayer {
         // Reaching for a cluster stops the globe, as reaching for a ring does.
         button.addEventListener('pointerenter', () => this.onInspect());
         button.addEventListener('focus', () => { if (!this.restoring) this.onInspect(); });
+        // A cluster is its membership: its places and its name never change.
+        button.places = group.members.map(member => this.byId.get(member.id));
+        button.setAttribute('aria-label', `${group.members.length} places close together: ${button.places.map(place => place.name).join(', ')}. Zoom in to separate them.`);
+        button.style.setProperty('--accent', 'var(--gold)');
+        button.hidden = false;
         this.layer.append(button);
         this.clusterByKey.set(key, button);
       }
-      button.places = group.members.map(member => this.byId.get(member.id));
-      button.setAttribute('aria-label', `${group.members.length} places close together: ${button.places.map(place => place.name).join(', ')}. Zoom in to separate them.`);
-      button.style.setProperty('--accent', 'var(--gold)');
-      button.style.transform = `translate(${group.x}px, ${group.y}px) translate(-50%, -50%)`;
-      button.hidden = false;
+      place(button, `translate(${group.x}px, ${group.y}px) translate(-50%, -50%)`);
     }
-    ctx.textAlign = 'left';
-    retire();
-    return merged;
+    for (const [key, button] of this.clusterByKey) {
+      if (this.liveClusters.has(key)) continue;
+      if (button === document.activeElement) {
+        this.restoring = true;
+        this.stage.querySelector('canvas')?.focus({ preventScroll: true });
+        this.restoring = false;
+      }
+      button.remove();
+      this.clusterByKey.delete(key);
+    }
   }
   /** Mirror the atlas search/category filter: `ids` is the visible set, or null for all. */
   setFilter(ids) {
