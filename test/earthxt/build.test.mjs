@@ -31,6 +31,10 @@ test('static output contains the whole graph and resolves within dist at a neste
   assert.ok(compressedBytes < 1024 * 1024, 'runtime stays under 1 MiB gzip');
   await access(new URL('.nojekyll', output));
   await access(new URL('earthxt/data/README.md', output));
+  // The pack is the runtime file; the raw rasters ship beside it as the
+  // loader's fallback without being part of the graph.
+  assert.ok(graph.has('earthxt/data/world.bin.pack') && !graph.has('earthxt/data/world.bin'));
+  assert.deepEqual(await readFile(new URL('earthxt/data/world.bin', output)), await readFile(new URL('earthxt/data/world.bin', root)));
 });
 
 test('graph follows multiline imports, parent paths, data URLs, stylesheet links and CSS import chains', async () => {

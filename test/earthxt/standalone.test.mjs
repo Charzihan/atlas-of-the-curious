@@ -28,7 +28,7 @@ test('bundled data loader loads the complete real geography using only embedded 
   const requests = [];
   const code = await bundleEarthxt('geography.js');
   const { loadGeography } = runInNewContext(code, {
-    TextEncoder,
+    TextEncoder, Response, Blob, DecompressionStream,
     fetch: async url => {
       assert.ok(url.startsWith('data:'), 'No server or network request is allowed');
       requests.push(url.slice(0, url.indexOf(',')));
@@ -37,6 +37,8 @@ test('bundled data loader loads the complete real geography using only embedded 
   });
   const geography = await loadGeography();
   assert.equal(requests.length, 2);
+  // Only the pack is embedded: the raw rasters would add 5.3 MB of base64.
+  assert.ok(code.length < 1.1 * 1024 * 1024, `${code.length}`);
   assert.equal(geography.countries.length, 242);
   assert.ok(geography.loadedBytes > 1324800);
   const sample = {};
