@@ -28,7 +28,7 @@ const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 
 // The map (js/map.js) uses exactly this regex; a coordinate the validator
 // accepts here is a coordinate that will project correctly on the map.
-const COORD_RE =
+export const COORD_RE =
   /(-?\d+(?:\.\d+)?)\s*°?\s*([NSns])[\s,]+(-?\d+(?:\.\d+)?)\s*°?\s*([EWew])/;
 
 // earthxt/places.js (parsePlaceHash) accepts exactly this in #/globe/place/<id>.
