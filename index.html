@@ -33,12 +33,18 @@
   <script src="js/map.js" type="module" defer></script>
   <script src="js/views.js" type="module" defer></script>
 </head>
-<body>
+<!-- The full-screen classes are in the markup so a wide screen's first paint
+     is already the full-screen atlas; js/views.js keeps header-over-atlas in
+     step with scrolling, and css/globe.css undoes both without JavaScript. -->
+<body class="atlas-full header-over-atlas">
   <header class="site-header">
     <div class="wrap header-inner">
       <a class="brand" href="#/">
         <span class="brand-glyph" aria-hidden="true">✦</span>
         <span class="brand-text">Atlas of the Curious</span>
+        <!-- Shown only while the header floats over the full-screen atlas
+             (css/globe.css), where nothing else says what the page is. -->
+        <span class="brand-line"><span data-place-count>40</span> extraordinary places on Earth, drawn in text characters</span>
       </a>
       <form id="search-form" class="search" role="search">
         <label for="search-input" class="visually-hidden">Search places</label>
@@ -50,7 +56,11 @@
   </header>
 
   <main>
-    <section class="atlas" id="text-atlas" data-view="flat" aria-labelledby="atlas-title">
+    <!-- First in the page, where a visitor without JavaScript will see it. -->
+    <noscript>
+      <p class="noscript">The maps and the list on this page are drawn with JavaScript, which is switched off here. Every place’s field note is still in the dataset, as plain text: <a href="js/data.js">js/data.js</a>.</p>
+    </noscript>
+    <section class="atlas" id="text-atlas" data-view="flat" aria-label="The atlas map">
       <a class="skip-link" href="#hero-title">Skip the map to the field notes</a>
       <!-- The intro band and the map share one frame of fixed height (css/globe.css),
            so captions below it never resize the map. -->
@@ -59,20 +69,17 @@
           <p class="hero-kicker"><span class="for-flat">The Text Atlas · flat</span><span class="for-globe">The Text Atlas · globe</span></p>
           <h2 id="atlas-title" class="atlas-title"><span class="for-flat">Every wonder, on one map of characters.</span><span class="for-globe">Every wonder, on one turning world.</span></h2>
           <p class="atlas-sub for-flat">
-            Real coastlines, one colour and one character per continent. Every ring sits on its
-            place's true coordinates in its category's colour and symbol; a numbered ring gathers
-            close neighbours until you zoom in.
-          </p>
-          <p class="atlas-sub for-globe">
-            The same continents, colours and forty rings, wrapped onto a sphere of characters.
-            Descend from the planet to coastlines to named countries; where rings crowd, a numbered ring zooms in.
+            Real coastlines in characters: one colour and one character per continent, paler where
+            the land rises, ^ for mountains and blue strokes for the great rivers. Every ring sits
+            on its place's true coordinates in its category's colour and symbol; a numbered ring
+            gathers close neighbours until you zoom in.
           </p>
           <p class="atlas-hint for-flat hint-pointer">numbered rings zoom in · symbol rings open field notes</p>
           <p class="atlas-hint for-flat hint-touch">numbered rings zoom in · symbol rings open notes</p>
           <p class="atlas-hint for-globe hint-pointer">drag to turn · <span class="mod-key">ctrl</span> + scroll to zoom · hover or click a ring</p>
           <p class="atlas-hint for-globe hint-touch">swipe sideways to turn · numbered rings zoom in · symbol rings open notes</p>
         </div>
-        <div class="map-viewport" role="group" aria-label="The atlas map, shown as a flat character map or as a turning character globe, with 40 marked places.">
+        <div class="map-viewport" role="group" data-place-count aria-label="The atlas map, shown as a flat character map or as a turning character globe, with 40 marked places.">
           <div class="view-tools">
           <button class="motion-btn" id="motion-toggle" type="button" aria-pressed="false" title="Pause the moving sea, clouds, rings and globe rotation"><span class="motion-glyph" aria-hidden="true">❚❚</span><span class="motion-label">Pause all motion</span><span class="motion-short" aria-hidden="true">Pause</span></button>
           <div class="view-switch" role="group" aria-label="Map projection">
@@ -80,7 +87,7 @@
             <button class="view-btn" type="button" data-view-target="globe" aria-pressed="false" title="Globe"><span class="view-glyph" aria-hidden="true">◍</span><span class="view-label">Globe</span></button>
           </div>
           </div>
-          <p class="atlas-filter" id="atlas-filter" hidden><span class="atlas-filter-text" id="atlas-filter-text" role="status"></span><button class="atlas-filter-clear atlas-filter-view" id="atlas-filter-view" type="button">List<span class="long-label"> them</span></button><button class="atlas-filter-clear" id="atlas-filter-clear" type="button">Clear</button></p>
+          <p class="atlas-filter" id="atlas-filter" hidden><span class="atlas-filter-text" id="atlas-filter-text"></span><button class="atlas-filter-clear atlas-filter-view" id="atlas-filter-view" type="button">List<span class="long-label"> them</span></button><button class="atlas-filter-clear" id="atlas-filter-clear" type="button">Clear</button></p>
           <p class="gesture-hint" id="gesture-hint" role="status" hidden></p>
           <p class="visually-hidden" id="flat-instructions">Tab to a ring to preview it and press Enter to open it. Hold <span class="mod-key-name">Control</span> and scroll, or press plus and minus, to zoom; arrow keys pan a zoomed map; 0 resets.</p>
           <!-- map stage injected here by js/map.js -->
@@ -127,7 +134,7 @@
               <button class="map-btn" id="turn-down" type="button" aria-label="Turn south" title="Turn south (↓)">↓</button>
               <button class="map-btn" id="turn-right" type="button" aria-label="Turn east" title="Turn east (→)">→</button>
             </div>
-          <button class="map-btn" id="rotate-toggle" type="button" aria-pressed="false" aria-label="Auto-rotate"><span id="rotate-icon" aria-hidden="true">▷</span> <span id="rotate-text">Auto-rotate</span></button>
+          <button class="map-btn" id="rotate-toggle" type="button" aria-pressed="false"><span id="rotate-icon" aria-hidden="true">▷</span> <span id="rotate-text">Auto-rotate</span></button>
           <button class="map-btn appearance-toggle" id="appearance-toggle" type="button" aria-expanded="false" aria-controls="appearance-group">Options ▾</button>
           <div class="appearance-group" id="appearance-group" role="group" aria-label="Appearance">
             <button class="map-btn" id="serif-toggle" type="button" aria-pressed="false">Serif<span class="long-label"> globe</span></button>
@@ -142,9 +149,18 @@
       <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
       <div class="atlas-foot">
         <div class="wrap atlas-foot-inner">
-          <div class="atlas-legend" id="atlas-legend" aria-label="Categories, with how many places each holds"></div>
-          <span class="atlas-scale for-flat">equirectangular · every dot on its true coordinates</span>
+          <div class="atlas-legend" id="atlas-legend" role="group" aria-label="Categories, with how many places each holds"></div>
+          <!-- The map's own symbols, for both views. The continents' characters
+               are left to speak for themselves. -->
+          <ul class="atlas-key" aria-label="Map symbols">
+            <li><span class="key-glyph" aria-hidden="true">^</span>mountains</li>
+            <li><span class="key-glyph key-river" aria-hidden="true">/</span>rivers</li>
+            <li><span class="key-ring key-ring-one" aria-hidden="true">◇</span>a ring is one place</li>
+            <li><span class="key-ring" aria-hidden="true">2</span>several: zoom in</li>
+          </ul>
+          <span class="atlas-scale for-flat">equirectangular · every ring on its true coordinates</span>
           <span class="atlas-scale for-globe">perspective globe · <span id="view-level">00 — PLANET VIEW</span> · <span id="coordinates">18.00° N &nbsp; 24.00° W</span></span>
+          <a class="atlas-more" href="#hero-title"><span data-place-count>40</span> field notes below <span aria-hidden="true">↓</span></a>
         </div>
       </div>
     </section>
@@ -159,7 +175,7 @@
         </p>
 
         <div class="daily" id="daily-pick" tabindex="-1">
-          <span class="daily-label">Today’s discovery · from all 40</span>
+          <span class="daily-label">Today’s discovery · from all <span data-place-count>40</span></span>
           <button class="daily-card" id="daily-card" type="button"></button>
           <div class="daily-actions">
             <button class="surprise-btn" id="surprise-btn" type="button" title="Open a random place from the current filter">✦ Surprise me</button>
@@ -185,18 +201,24 @@
 
     <p id="results-status" class="results-status" role="status" aria-live="polite" tabindex="-1"></p>
 
-    <section id="grid" class="grid" aria-label="Places"></section>
+    <!-- The cards' h3s need a level above them; the visible heading of this
+         part of the page is the filter row, so this one is for the outline. -->
+    <h2 class="visually-hidden" id="grid-title">Places</h2>
+    <section id="grid" class="grid" aria-labelledby="grid-title"></section>
 
     <p id="empty" class="empty" hidden>
-      No places match that search. Try “salt”, “temple”, or clear the filters.
+      No places match that search. Try
+      <button class="empty-try" type="button" data-query="salt">“salt”</button>,
+      <button class="empty-try" type="button" data-query="temple">“temple”</button>, or
+      <button class="empty-try" type="button" data-clear>clear the filters</button>.
     </p>
     </div>
   </main>
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <p><span class="brand-glyph" aria-hidden="true">✦</span> Atlas of the Curious — a static, dependency-free site. No cookies, no trackers, no external requests.</p>
-      <p class="footer-note">Text measured by <a class="atlas-cred" href="https://github.com/chenglou/pretext">@chenglou/pretext</a>, never reflowed. Coordinates approximate. Pack water, sunscreen, and humility.</p>
+      <p><span class="brand-glyph" aria-hidden="true">✦</span> Atlas of the Curious — a static site: no cookies, no trackers, no third-party requests.</p>
+      <p class="footer-note">Text measured with <a class="atlas-cred" href="https://github.com/chenglou/pretext">@chenglou/pretext</a>. Coordinates approximate. Pack water, sunscreen, and humility.</p>
     </div>
   </footer>
 
@@ -216,6 +238,9 @@
   </div>
 
   <dialog id="place-dialog" aria-labelledby="dialog-title">
+    <!-- A child of the dialog, not of its head: the dialog is the scroller, and
+         this stays in its corner while a long note scrolls (css/style.css). -->
+    <button id="dialog-close" class="icon-btn" type="button" aria-label="Close">✕</button>
     <div class="dialog-head" id="dialog-head">
       <span class="dialog-symbol" id="dialog-symbol" aria-hidden="true"></span>
       <div>
@@ -224,7 +249,6 @@
         <p class="dialog-native" id="dialog-native" hidden></p>
         <p class="dialog-loc" id="dialog-loc"></p>
       </div>
-      <button id="dialog-close" class="icon-btn" type="button" aria-label="Close">✕</button>
     </div>
     <div class="dialog-body">
       <p class="dialog-tagline" id="dialog-tagline"></p>
@@ -249,11 +273,10 @@
       <button id="dialog-prev" class="ghost-btn" type="button">← Previous</button>
       <button id="dialog-share" class="ghost-btn" type="button">Copy link</button>
       <button id="dialog-next" class="ghost-btn" type="button">Next →</button>
+      <!-- Spoken confirmations (a copied link): the page's own status line is
+           inert behind a modal dialog, so the dialog carries one. -->
+      <span class="visually-hidden" id="dialog-status" role="status"></span>
     </div>
   </dialog>
-
-  <noscript>
-    <p class="noscript">This atlas needs JavaScript for search and detail views. The data itself lives in <code>js/data.js</code> — read it directly.</p>
-  </noscript>
 </body>
 </html>

@@ -50,6 +50,44 @@
   function hashForPlace(id) { return "#/place/" + encodeURIComponent(id); }
   function hashForRead(id) { return "#/read/" + encodeURIComponent(id); }
 
+  // The hash says what is on screen. Where the page arrives at a state without
+  // a navigation (a note stepped to, a note closed) the current history entry
+  // is rewritten rather than a new one pushed, so Back never replays a close.
+  // The base route is the view that is showing: the globe keeps "#/globe".
+  function baseHash() {
+    var atlas = $("text-atlas");
+    return atlas && atlas.getAttribute("data-view") === "globe" ? "#/globe" : "#/";
+  }
+  // replaceState fires no hashchange, and the map, the globe and the view
+  // switch all follow that event: `announce` tells them the route has moved.
+  function replaceHash(hash, announce) {
+    if (location.hash === hash) return;
+    var oldURL = location.href;
+    try { history.replaceState(history.state, "", location.pathname + location.search + hash); }
+    catch (e) { return; /* file:// — the URL just lags */ }
+    if (announce && typeof window.HashChangeEvent === "function") {
+      window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: oldURL, newURL: location.href }));
+    } else syncTitle();
+  }
+
+  // The tab's title follows the route, so history, bookmarks and a row of
+  // tabs tell one note from another. The bare page keeps the title it was
+  // served with. js/dialog.js and js/reader.js rewrite the hash without a
+  // hashchange and say so with "atlas:route".
+  var baseTitle = document.title;
+  function syncTitle() {
+    var hash = location.hash || "";
+    var m = /^#\/(?:globe\/)?(?:place|read)\/([^/]+)$/.exec(hash);
+    var p = null;
+    if (m) { try { p = placesById.get(decodeURIComponent(m[1])) || null; } catch (e) { p = null; } }
+    var title = p ? p.name + ", " + p.country + " — Atlas of the Curious"
+      : /^#\/globe(?:\/|$)/.test(hash) ? "Globe — Atlas of the Curious"
+      : baseTitle;
+    if (document.title !== title) document.title = title;
+  }
+  window.addEventListener("hashchange", syncTitle);
+  window.addEventListener("atlas:route", syncTitle);
+
   // FNV-1a hash — deterministic, cheap, no dependencies.
   function fnv1a(str) {
     var h = 0x811c9dc5;
@@ -79,14 +117,72 @@
     return -1;
   }
 
+
+  // Both sides of a comparison are folded first, so "potosi" finds Potosí,
+  // "bialowieza" Białowieża and "istanbul" İstanbul. The fold works one UTF-16
+  // code unit at a time and returns exactly one for each: markRuns() indexes
+  // the folded tagline to embolden runs of the original, so the two must stay
+  // the same length. (Letters that fold to two, ß or æ, are left alone.)
+  var FOLD_EXTRA = { "ł": "l", "ø": "o", "đ": "d", "ð": "d", "ı": "i" };
+  var foldMemo = new Map();
+  function foldUnit(ch) {
+    var out = foldMemo.get(ch);
+    if (out !== undefined) return out;
+    out = ch;
+    try {
+      var base = ch.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
+      base = FOLD_EXTRA[base] || base;
+      if (base.length === 1) out = base;
+    } catch (e) { /* a lone surrogate: leave it */ }
+    foldMemo.set(ch, out);
+    return out;
+  }
+  function fold(text) {
+    var out = "";
+    for (var i = 0; i < text.length; i++) out += foldUnit(text.charAt(i));
+    return out;
+  }
+  // A query is composed first (a decomposed "ö" is two code units), folded,
+  // and split on spaces and hyphens: "ha-long" is the two words of Ha Long.
+  function foldQuery(q) {
+    var text = String(q || "").trim();
+    try { text = text.normalize("NFC"); } catch (e) { /* keep as typed */ }
+    return fold(text).split(/[\s\-\u2010-\u2015]+/).filter(Boolean);
+  }
+  // Scripts written without spaces have no word starts to match at: a token
+  // in one of them matches anywhere (渋谷 inside a longer native name).
+  var UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Khmer}\p{Script=Lao}\p{Script=Myanmar}]/u;
+  function tokenIndex(hay, tok) {
+    return UNSPACED.test(tok) ? hay.indexOf(tok) : wordStartIndex(hay, tok, 0);
+  }
+
+  // What a place can be found by: everything a card or note prints (the native
+  // name and the category included), its id, and the few everyday names the
+  // dataset's own spellings leave out. Folded once per place.
+  var COUNTRY_ALSO = { "Türkiye": "Turkey", "United States": "USA US America" };
+  var CATEGORY_ALSO = { coastal: "coast coasts", urban: "city cities" };
+  var haystacks = new Map();
+  function haystack(p) {
+    var hay = haystacks.get(p.id);
+    if (hay !== undefined) return hay;
+    var cat = categoryById.get(p.category);
+    hay = [p.name, p.nativeName, p.id, p.country, COUNTRY_ALSO[p.country], p.region,
+           cat && cat.label, p.category, CATEGORY_ALSO[p.category],
+           p.tagline, p.story, p.fact, p.bestTime, p.nearestCity]
+      .filter(Boolean).join(" ");
+    try { hay = hay.normalize("NFC"); } catch (e) { /* keep as written */ }
+    hay = fold(hay);
+    haystacks.set(p.id, hay);
+    return hay;
+  }
+
   function visiblePlaces() {
-    var q = state.query.trim().toLowerCase();
+    var tokens = foldQuery(state.query);
     var out = DATA.places.filter(function (p) {
       if (state.category !== "all" && p.category !== state.category) return false;
-      if (!q) return true;
-      var hay = (p.name + " " + p.country + " " + p.region + " " + p.tagline + " " +
-                 p.story + " " + p.fact + " " + p.bestTime + " " + p.nearestCity).toLowerCase();
-      return q.split(/\s+/).every(function (tok) { return wordStartIndex(hay, tok, 0) !== -1; });
+      if (!tokens.length) return true;
+      var hay = haystack(p);
+      return tokens.every(function (tok) { return tokenIndex(hay, tok) !== -1; });
     });
     if (state.sort === "name") out = out.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
     if (state.sort === "country") out = out.slice().sort(function (a, b) {
@@ -109,12 +205,13 @@
     if (state.category !== "all") u.searchParams.set("cat", state.category);
     if (state.sort !== "featured") u.searchParams.set("sort", state.sort);
     var hash = location.hash || "#/";
-    try { history.replaceState(null, "", u.pathname + u.search + hash); }
+    try { history.replaceState(history.state, "", u.pathname + u.search + hash); }
     catch (e) { /* file:// — ignore */ }
   }
   function restoreStateFromUrl() {
     var u = new URL(location.href);
-    state.query = u.searchParams.get("q") || "";
+    // No longer than the search field accepts, however long the link.
+    state.query = (u.searchParams.get("q") || "").slice(0, searchInput.maxLength > 0 ? searchInput.maxLength : 80);
     state.category = u.searchParams.get("cat") || "all";
     state.sort = u.searchParams.get("sort") || "featured";
     if (!categoryById.has(state.category)) state.category = "all";
@@ -230,6 +327,15 @@
     }, { rootMargin: "0px 0px -6% 0px", threshold: 0.05 });
   }
 
+  // "More ↓" / "Less ↑": the word is the button's name, the arrow decoration.
+  function setToggleText(toggle, expanded) {
+    var arrow = document.createElement("span");
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = expanded ? " ↑" : " ↓";
+    toggle.textContent = expanded ? "Less" : "More";
+    toggle.appendChild(arrow);
+  }
+
   // One card's DOM, built once. The expansion block is created here too (and
   // kept `hidden` while collapsed), so opening a card is an attribute plus a
   // height write rather than a DOM build.
@@ -245,7 +351,17 @@
 
     var h = document.createElement("h3");
     h.className = "card-name";
+    h.id = "card-name-" + p.id;
     h.textContent = p.name;
+
+    // The category in words, not only as the colour of the top rule. It is
+    // set on the symbol's row, out of the flow (css/style.css), so it adds
+    // nothing to the card's predicted height.
+    var cat = categoryById.get(p.category);
+    var kind = document.createElement("p");
+    kind.className = "card-cat";
+    kind.textContent = cat ? cat.label : "";
+    if (!cat) kind.hidden = true;
 
     var native = document.createElement("p");
     native.className = "card-native";
@@ -291,9 +407,12 @@
     link.className = "card-more";
     link.href = hashForPlace(p.id);
     link.textContent = LINK_TEXT;
+    // Forty links read the same; each is described by its card's name.
+    link.setAttribute("aria-describedby", h.id);
 
     card.appendChild(sym);
     card.appendChild(h);
+    card.appendChild(kind);
     card.appendChild(native);
     card.appendChild(loc);
     card.appendChild(tag);
@@ -309,8 +428,9 @@
     toggle.hidden = true;
     toggle.setAttribute("aria-controls", expand.id);
     toggle.setAttribute("aria-expanded", "false");
-    toggle.setAttribute("aria-label", "Show the story of " + p.name + " here");
-    toggle.textContent = "More ↓";
+    // Its name is its visible word; the card's heading says which story.
+    toggle.setAttribute("aria-describedby", h.id);
+    setToggleText(toggle, false);
     card.appendChild(toggle);
 
     return {
@@ -454,9 +574,7 @@
      the browser has no wrapping decision of its own left to make. Clearing
      the search puts the plain, balanced tagline back. */
   function queryTokens() {
-    var q = state.query.trim().toLowerCase();
-    if (!q) return [];
-    return q.split(/\s+/).filter(function (t) { return t.length >= 2; });
+    return foldQuery(state.query).filter(function (t) { return t.length >= 2; });
   }
   function highlighting() {
     return !!(T && flag("searchHighlight") &&
@@ -466,7 +584,7 @@
   // Alternating plain / matched runs of `text`, or null when nothing matched.
   // Overlapping tokens are merged into one run rather than nested.
   function markRuns(text, tokens) {
-    var hay = text.toLowerCase();
+    var hay = fold(text); // the same length as `text`, unit for unit
     var hit = new Uint8Array(text.length);
     var any = false;
     for (var t = 0; t < tokens.length; t++) {
@@ -841,7 +959,7 @@
         var ariaNow = slot.expanded ? "true" : "false";
         if (toggleEl.getAttribute("aria-expanded") !== ariaNow) {
           toggleEl.setAttribute("aria-expanded", ariaNow);
-          toggleEl.textContent = slot.expanded ? "Less ↑" : "More ↓";
+          setToggleText(toggleEl, slot.expanded);
         }
       }
     });
@@ -1089,16 +1207,60 @@
     setCategory("all");
   };
 
+  // --- Counts in the page's copy -------------------------------------------
+  // Every number the static copy states comes from the dataset, written once:
+  // the hero statistic, and each element marked data-place-count (the brand's
+  // line, the daily pick's label, the corner key's link, the map's label).
+  // A country field can name two ("Poland / Belarus") or carry a note in
+  // parentheses ("Malaysia (Borneo)"); each country is counted once.
+  function countryCount() {
+    var seen = new Set();
+    DATA.places.forEach(function (p) {
+      String(p.country || "").replace(/\s*\([^)]*\)/g, "").split(/\s*\/\s*/).forEach(function (c) {
+        if (c.trim()) seen.add(c.trim());
+      });
+    });
+    return seen.size;
+  }
+  function writeCopyCounts() {
+    var n = DATA.places.length;
+    placeCount.textContent = n + " places in " + countryCount() + " countries, " +
+      DATA.categories.length + " kinds of wonder";
+    Array.prototype.forEach.call(document.querySelectorAll("[data-place-count]"), function (el) {
+      if (el.hasAttribute("aria-label")) {
+        el.setAttribute("aria-label", el.getAttribute("aria-label").replace(/\d+(?= marked places)/, String(n)));
+      } else el.textContent = String(n);
+    });
+  }
+
+  // The empty state's suggestions: a search that does match, or a clean slate.
+  emptyEl.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest && e.target.closest(".empty-try");
+    if (!b) return;
+    if (b.hasAttribute("data-clear")) { window.ATLAS_CLEAR_FILTER(); }
+    else {
+      state.query = b.getAttribute("data-query") || "";
+      searchInput.value = state.query;
+      setCategory("all");
+    }
+    // The pressed button has just been hidden with its sentence.
+    resultsStatus.focus({ preventScroll: true });
+  });
+
   // --- Rendering ---------------------------------------------------------
   var firstLayout = true;
 
   function render() {
     var places = visiblePlaces();
-    placeCount.textContent = DATA.places.length + " wonders, " + DATA.categories.length + " regions of wonder";
     resultsStatus.textContent = places.length
       ? "Showing " + places.length + " of " + DATA.places.length + " places."
       : "No results.";
     emptyEl.hidden = places.length !== 0;
+    // Nothing to open or to read when nothing matches.
+    ["surprise-btn", "read-book-btn"].forEach(function (id) {
+      var b = $(id);
+      if (b) b.disabled = places.length === 0;
+    });
     syncStateToUrl();
 
     // Tell the map which places are currently visible so its dots dim to match.
@@ -1114,26 +1276,32 @@
     }
   }
 
+  // The chips are built once; a press only moves the pressed state. (They
+  // used to be rebuilt on every press, which destroyed the focused button and
+  // dropped keyboard focus to the page.)
+  var chipButtons = new Map();
   function renderChips() {
-    chipsEl.textContent = "";
-    var all = document.createElement("button");
-    all.type = "button";
-    all.className = "chip" + (state.category === "all" ? " active" : "");
-    all.textContent = "All";
-    all.setAttribute("aria-pressed", String(state.category === "all"));
-    all.addEventListener("click", function () { setCategory("all"); });
-    chipsEl.appendChild(all);
-
-    DATA.categories.forEach(function (c) {
-      var count = DATA.places.filter(function (p) { return p.category === c.id; }).length;
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "chip" + (state.category === c.id ? " active" : "");
-      b.textContent = c.label + " · " + count;
-      b.style.setProperty("--chip-accent", "var(--category-" + c.id + ", var(--gold))");
-      b.setAttribute("aria-pressed", String(state.category === c.id));
-      b.addEventListener("click", function () { setCategory(c.id); });
-      chipsEl.appendChild(b);
+    if (!chipButtons.size) {
+      var add = function (id, label) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.textContent = label;
+        if (id !== "all") b.style.setProperty("--chip-accent", "var(--category-" + id + ", var(--gold))");
+        b.addEventListener("click", function () { setCategory(id); });
+        chipsEl.appendChild(b);
+        chipButtons.set(id, b);
+      };
+      add("all", "All");
+      DATA.categories.forEach(function (c) {
+        var count = DATA.places.filter(function (p) { return p.category === c.id; }).length;
+        add(c.id, c.label + " · " + count);
+      });
+    }
+    chipButtons.forEach(function (b, id) {
+      var on = state.category === id;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
     });
   }
 
@@ -1241,19 +1409,33 @@
     openDialogPlain(id);
   }
 
+  var ownCloses = 0; // "close" events still to come from closes made here
   function closeDialog() {
-    if (DLG) { DLG.close(); return; }
-    currentPlaceId = null;
-    if (typeof dialog.close === "function") dialog.close();
-    else dialog.removeAttribute("open");
+    if (dialog.open && typeof dialog.close === "function") ownCloses++;
+    if (DLG) DLG.close();
+    else {
+      currentPlaceId = null;
+      if (typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
+    }
+    leavePlaceRoute();
+  }
+  // However a note closes, the page leaves its route: the address bar, a
+  // reload and "Copy link" then agree with what is shown, and the map drops
+  // the story it was reading for that note. A close that route() made itself
+  // has already left, and finds nothing to do here.
+  function leavePlaceRoute() {
+    if (!dialog.open && /^#\/place\//.test(location.hash || "")) replaceHash(baseHash(), true);
   }
 
   function stepDialog(dir) {
+    // js/dialog.js moves the hash to the note it steps to itself.
     if (DLG) { DLG.step(dir); return; }
     var list = visiblePlaces();
     if (!list.length) return;
     dialogIndex = (dialogIndex + dir + list.length) % list.length;
     openDialogPlain(list[dialogIndex].id);
+    replaceHash(hashForPlace(list[dialogIndex].id), false);
   }
 
   // The pre-Phase-3 rendering: one paragraph, no spread. Kept verbatim so the
@@ -1293,8 +1475,9 @@
     }
   }
 
-  // One way to open a field note. A closed note keeps its hash, so asking for
-  // the same place again would change nothing: route it directly instead.
+  // One way to open a field note. Closing a note leaves its route (see the
+  // dialog's "close" listener below), so this is normally a plain navigation;
+  // asking for the hash already in the address bar routes it directly.
   function openPlace(id) {
     var target = hashForPlace(id);
     if (location.hash === target) route();
@@ -1314,10 +1497,15 @@
   // leaving either route closes what it opened. The reader rewrites the hash
   // with history.replaceState as pages turn, which fires no hashchange, so
   // turning a page never re-enters this function.
+  // A share link cut off mid-escape ("%E0%A4") must not throw out of route():
+  // it reads as an id nobody has.
+  function decodeId(part) {
+    try { return decodeURIComponent(part); } catch (e) { return null; }
+  }
   function route() {
     var r = /^#\/read\/(.+)$/.exec(location.hash);
     if (r && RDR) {
-      var rid = decodeURIComponent(r[1]);
+      var rid = decodeId(r[1]);
       if (placesById.has(rid)) {
         closeDialog();
         openReader(rid);
@@ -1327,7 +1515,7 @@
     closeReader();
     var m = /^#\/place\/(.+)$/.exec(location.hash);
     if (m) {
-      var id = decodeURIComponent(m[1]);
+      var id = decodeId(m[1]);
       if (placesById.has(id)) {
         openDialog(id);
         return;
@@ -1356,12 +1544,23 @@
   }
   function sharePlace(id) {
     var btn = $("dialog-share");
-    var finish = function (full) {
+    // "Copied" is said once the clipboard has taken the link, never before:
+    // a refused write shows the link to copy by hand instead.
+    var copied = function () {
       var original = "Copy link";
       btn.textContent = "Link copied ✓";
-      setTimeout(function () { btn.textContent = original; }, 1500);
+      // The swap of a focused button's text is not announced; the dialog's
+      // status line says it.
+      var said = $("dialog-status");
+      if (said) said.textContent = "Link copied";
+      setTimeout(function () {
+        btn.textContent = original;
+        if (said) said.textContent = "";
+      }, 1500);
+    };
+    var finish = function (full) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(full).catch(function () { prompt("Copy this link:", full); });
+        navigator.clipboard.writeText(full).then(copied, function () { prompt("Copy this link:", full); });
       } else {
         prompt("Copy this link:", full);
       }
@@ -1389,7 +1588,14 @@
     e.preventDefault(); // never navigate away from the page
     state.query = searchInput.value;
     render();
-    searchInput.blur();
+    // Enter goes to the matches, as the map's "List them" does (js/views.js
+    // scrolls to the list and focuses its first card). With none there is
+    // nowhere to go, and the field keeps the focus for another try.
+    var lister = $("atlas-filter-view");
+    if (state.query.trim() && lister && visiblePlaces().length) { lister.click(); return; }
+    // Blurring dismisses an on-screen keyboard; with a real keyboard it would
+    // only throw the focus away.
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) searchInput.blur();
   });
   sortSelect.addEventListener("change", function () {
     // Distance sorting needs a fix from "Locate me" first.
@@ -1434,8 +1640,12 @@
     if (id) sharePlace(id);
   });
 
-  // Clicking the dialog backdrop (the <dialog> itself, not its contents) closes it.
+  // Clicking the dialog backdrop closes it. A backdrop click targets the
+  // <dialog> itself and lands outside its box; a keyboard "click" on a button
+  // inside (Enter, Space, a screen reader's activate) reports 0,0 and must
+  // never be mistaken for one.
   dialog.addEventListener("click", function (e) {
+    if (e.target !== dialog || e.detail === 0) return;
     var r = dialog.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
       closeDialog();
@@ -1450,6 +1660,17 @@
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.key === "ArrowLeft") stepDialog(-1);
     if (e.key === "ArrowRight") stepDialog(1);
+  });
+
+  // closeDialog() leaves the route as it closes (the ✕, the backdrop,
+  // Escape). A close the browser makes on its own (a phone's back gesture)
+  // only shows up here. The event arrives a task later, and a quick visitor
+  // can already be on the way to the next note by then (its hash set, its
+  // hashchange still queued): a close that closeDialog() made has been dealt
+  // with and must not be answered a second time.
+  dialog.addEventListener("close", function () {
+    if (ownCloses > 0) { ownCloses--; return; }
+    leavePlaceRoute();
   });
 
   window.addEventListener("hashchange", route);
@@ -1578,16 +1799,17 @@
   searchInput.value = state.query;
   sortSelect.value = state.sort;
   if (state.sort === "distance" && !state.userLoc) sortSelect.value = "featured"; // no fix yet
+  writeCopyCounts();       // before the chrome is measured: it sets the lede's length
   setupReveal();
   registerCardText();
   readViewport();
   CHROME = readChrome();   // the one and only chrome measurement pass
   fitHero();
-  placeCount.textContent = DATA.places.length + " wonders across " + new Set(DATA.places.map(function (p) { return p.country; })).size + " countries";
   renderChips();
   renderDaily();
   render();
   route();
+  syncTitle();
   // Service worker (offline cache). Only on http(s) — file:// can't register.
   // Register at (or after) load so the page's own resources are served first.
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {

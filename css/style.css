@@ -328,6 +328,21 @@ body {
   margin: 0 0 10px;
 }
 
+/* The category's name, top right on the symbol's row in the accent colour:
+   out of the flow, so the card's measured rows are untouched. */
+.card-cat {
+  position: absolute; top: 26px; right: 18px;
+  max-width: calc(100% - 84px);
+  margin: 0;
+  font: var(--font-card-loc);
+  line-height: 1.2;
+  letter-spacing: var(--ls-card-loc);
+  text-transform: uppercase;
+  text-align: right;
+  color: var(--card-accent);
+  pointer-events: none;
+}
+
 .card-tag {
   color: var(--ink-dim);
   font: var(--font-card-tagline);
@@ -412,6 +427,16 @@ body {
   padding: 60px 0 80px; font-size: 1.05rem;
 }
 
+/* The ways out of an empty result, as links in the sentence. */
+.empty-try {
+  font: inherit; color: var(--gold);
+  background: none; border: 0; padding: 0;
+  text-decoration: underline; text-underline-offset: 3px;
+  cursor: pointer;
+}
+.empty-try:hover { color: var(--ink); }
+.empty-try:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 3px; }
+
 /* ---------- Dialog ---------- */
 dialog {
   border: 1px solid var(--line);
@@ -421,6 +446,7 @@ dialog {
   padding: 0;
   max-width: 640px; width: calc(100vw - 40px);
   max-height: calc(100vh - 60px);
+  max-height: calc(100dvh - 60px); /* a phone's browser bars must not hide the foot */
   box-shadow: var(--shadow);
 }
 
@@ -437,8 +463,19 @@ dialog::backdrop {
 
 .dialog-head {
   display: flex; align-items: flex-start; gap: 16px;
-  padding: 22px 22px 14px;
+  padding: 22px 72px 14px 22px; /* the right side is the close button's corner */
   border-bottom: 1px solid var(--line);
+}
+
+/* The dialog scrolls as one block (js/dialog.js lays the note out for that),
+   but its two ways out never leave: the close button holds the top corner
+   and the Previous / Copy link / Next row the bottom edge. The button takes
+   no room in the flow, so nothing the layout measures has moved. */
+#dialog-close {
+  position: sticky; top: 22px; z-index: 2;
+  display: block;
+  margin: 22px 22px -56px auto; /* 22 + its own 34px, given back */
+  background: var(--bg-soft);
 }
 
 .dialog-symbol { font-size: 2.6rem; line-height: 1; }
@@ -627,6 +664,8 @@ dialog::backdrop {
   display: flex; gap: 10px;
   padding: 14px 22px 20px;
   border-top: 1px solid var(--line);
+  position: sticky; bottom: 0; z-index: 1;
+  background: var(--bg-soft);
 }
 
 .ghost-btn {
@@ -659,10 +698,11 @@ dialog::backdrop {
 .footer-note { font-family: Verdana, Geneva, sans-serif; font-size: 0.72rem; }
 
 .noscript {
-  padding: 20px; margin: 20px 0;
+  padding: 16px 20px; margin: 20px;
   border: 1px solid var(--gold); border-radius: var(--radius);
   color: var(--gold);
 }
+.noscript a { color: inherit; }
 
 /* ---------- Text Atlas (full-screen hero: character-grid world map) ---------- */
 .atlas {
@@ -1607,6 +1647,10 @@ dialog::backdrop {
 .reader-btn:hover, .reader-btn:focus-visible {
   color: var(--gold); border-color: var(--gold); outline: none;
 }
+.reader-btn[aria-disabled="true"],
+.reader-btn[aria-disabled="true"]:hover { opacity: 0.4; cursor: default; color: var(--ink-dim); border-color: var(--line); }
+.surprise-btn:disabled,
+.surprise-btn:disabled:hover { opacity: 0.45; cursor: default; color: var(--ink-dim); border-color: var(--line); }
 .reader-bar .icon-btn { margin-left: 0; }
 
 .reader-stage {
@@ -1653,6 +1697,10 @@ dialog::backdrop {
   line-height: var(--lh-native-name);
   letter-spacing: var(--ls-native-name);
   color: var(--ink-dim);
+  /* The line is as wide as the measure and keeps its own direction; a
+     right-to-left name still starts under the title, as in the dialog,
+     rather than alone at the far edge of the page. */
+  text-align: left;
 }
 .book-native[data-wb="keep-all"] { word-break: keep-all; }
 
@@ -1829,3 +1877,33 @@ body.is-reading .map-marker-ring { animation: none; }
 /* Phones: the flat sea steps further back on a small, dense map. */
 @media (max-width: 640px) { .map-sea:not(.map-clouds) { opacity: 0.3; } }
 
+
+/* ---------- One focus ring ---------- */
+/* Keyboard focus is the ring the map and globe controls draw (css/globe.css),
+   on every button of the page, the dialog and the field guide: hover and
+   focus used to share one 1px gold border, and the daily card showed nothing.
+   Declared last so it outranks the `outline: none` beside each hover rule.
+   Inside the dialog and the reader the ring hugs the control, where a wider
+   one would be clipped by the scrolling edge. */
+.daily-card:focus-visible,
+.surprise-btn:focus-visible,
+.ghost-btn:focus-visible,
+.icon-btn:focus-visible,
+.reader-btn:focus-visible,
+.notebook-btn:focus-visible,
+.notebook-input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+#place-dialog :is(.ghost-btn, .icon-btn, .notebook-btn, .notebook-input):focus-visible,
+.reader :is(.reader-btn, .icon-btn):focus-visible { outline-offset: 1px; }
+
+/* ---------- Pointer targets ---------- */
+/* The card's two small controls and the dialog's globe link draw 19px tall.
+   Each answers a 25px target through a pseudo-element, so no text moves and
+   no measured height changes; the field-note link is only as wide as its
+   words, so its box no longer lies under the More / Less button. */
+.card-more { align-self: flex-start; }
+.card-more, .dialog-globe { position: relative; }
+.card-more::after, .dialog-globe::after { content: ""; position: absolute; inset: -3px 0; }
+.card-toggle::after { content: ""; position: absolute; inset: -3px -6px; }

@@ -42,7 +42,7 @@ import {
   materializeRichInlineLineRange
 } from "../vendor/pretext/rich-inline.js";
 import { prepareParagraph, breakLines, riverReport } from "./justify.js";
-import { readNote, writeNote, clearNote, postcardText } from "./notebook.js";
+import { readNote, writeNote, clearNote, postcardText, NOTE_MAX } from "./notebook.js";
 
 /* ------------------------------------------------------------------ *
  * Tuning                                                              *
@@ -88,6 +88,7 @@ const SHY = "\u00AD";  // U+00AD SOFT HYPHEN
 const CHIP_PAD_X = 6;              // .chip-inline horizontal padding …
 const CHIP_BORDER = 1;             // … and border; together the `extraWidth`
 const CHIP_EXTRA = (CHIP_PAD_X + CHIP_BORDER) * 2;
+const CHIP_AIR = 2;                // clear space after a pill, before the next word
 
 /* ------------------------------------------------------------------ *
  * Soft hyphens for the long names                                     *
@@ -214,8 +215,12 @@ export function chipItems(text, fonts) {
       items.push({ text: str.slice(at, m.index), font: fonts.text });
       kinds.push("text");
     }
+    // A pill is as wide as its text, its tracking (.chip-inline is letter-
+    // spaced, and the font string alone does not say so), its padding and
+    // border; a little air keeps it off the word or bracket that follows.
     items.push({
-      text: m[0], font: fonts.chip, break: "never", extraWidth: CHIP_EXTRA
+      text: m[0], font: fonts.chip, break: "never",
+      extraWidth: CHIP_EXTRA + (fonts.chipLetterSpacing || 0) * m[0].length + CHIP_AIR
     });
     kinds.push("chip");
     at = m.index + m[0].length;
@@ -343,6 +348,9 @@ function boot(win, doc) {
     input.className = "notebook-input";
     input.id = "notebook-input";
     input.setAttribute("rows", String(NOTE_MIN_LINES));
+    // The box holds no more than storage keeps (js/notebook.js), so what is
+    // shown under "Saved" is what a reload brings back.
+    input.maxLength = NOTE_MAX;
     input.setAttribute("spellcheck", "false");
     input.setAttribute("placeholder", "What would you write in the margin?");
 
@@ -424,7 +432,14 @@ function boot(win, doc) {
     const id = currentId;
     note.saveTimer = win.setTimeout(() => {
       note.saveTimer = null;
-      showSaved(writeNote(win, id, note.input.value));
+      const ok = writeNote(win, id, note.input.value);
+      showSaved(ok);
+      // A note that could not be kept (private mode, a full or blocked
+      // store) says so, and stays said while the text is on screen.
+      if (!ok && note.state && note.input.value) {
+        note.state.textContent = "Not saved: this browser is not storing notes";
+        note.state.classList.add("is-on");
+      }
     }, NOTE_SAVE_MS);
   }
 
@@ -450,11 +465,15 @@ function boot(win, doc) {
     const place = placesById.get(currentId);
     if (!place || !note.input) return;
     const text = postcardText(place, note.input.value);
-    const label = note.postBtn.textContent;
-    note.postBtn.textContent = "Postcard copied ✓";
-    win.setTimeout(() => { note.postBtn.textContent = label; }, 1500);
+    // "Copied" only once the clipboard has taken it.
+    const copied = () => {
+      if (note.postBtn.textContent.indexOf("copied") !== -1) return;
+      const label = note.postBtn.textContent;
+      note.postBtn.textContent = "Postcard copied ✓";
+      win.setTimeout(() => { note.postBtn.textContent = label; }, 1500);
+    };
     if (win.navigator && win.navigator.clipboard && win.navigator.clipboard.writeText) {
-      win.navigator.clipboard.writeText(text).catch(() => {
+      win.navigator.clipboard.writeText(text).then(copied, () => {
         win.prompt("Copy this postcard:", text);
       });
     } else {
@@ -830,7 +849,8 @@ function boot(win, doc) {
   }
 
   function buildFieldFlow(text, width) {
-    const fonts = { text: fieldFont().font, chip: T.fontFor("field-chip").font };
+    const chipFont = T.fontFor("field-chip");
+    const fonts = { text: fieldFont().font, chip: chipFont.font, chipLetterSpacing: chipFont.letterSpacing || 0 };
     const spec = chipItems(text, fonts);
     const prepared = prepareRichInline(spec.items);
     const lines = [];
@@ -1212,6 +1232,9 @@ function boot(win, doc) {
     index = (index + dir + list.length) % list.length;
     const place = list[index];
     if (!place) return;
+    // The address follows the note being read. Rewritten in place: stepping
+    // through forty notes is not forty Back presses.
+    if (dialog.open) replaceRoute("#/place/" + encodeURIComponent(place.id), false);
     if (!geom.read) readGeometry();
 
     const animate = flag("dialogAnimate") && !reduced() && dialog.open &&
@@ -1294,9 +1317,24 @@ function boot(win, doc) {
     const option = doc.createElement('option'); option.value = p.id; option.textContent = p.name;
     routeSelect.appendChild(option);
   }
+  // Rewrites the current history entry's hash. replaceState fires no
+  // hashchange, which the map and the view switch follow, so `announce`
+  // dispatches one for them.
+  function replaceRoute(hash, announce) {
+    if (win.location.hash === hash) return;
+    const oldURL = win.location.href;
+    try { win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + hash); }
+    catch (e) { return; /* file:// — the URL just lags */ }
+    if (announce && typeof win.HashChangeEvent === "function") {
+      win.dispatchEvent(new win.HashChangeEvent("hashchange", { oldURL, newURL: win.location.href }));
+    } else if (typeof win.CustomEvent === "function") {
+      win.dispatchEvent(new win.CustomEvent("atlas:route")); // js/app.js retitles the tab
+    }
+  }
   function revealMap(event, detail) {
     close();
-    win.location.hash = '#/';
+    // Readings are drawn on the flat map, so the route is the flat one.
+    replaceRoute('#/', true);
     win.dispatchEvent(new win.CustomEvent(event, { detail }));
     doc.getElementById('text-atlas')?.scrollIntoView({ behavior: 'instant' });
     doc.getElementById('map-art-clear')?.focus({ preventScroll: true });
