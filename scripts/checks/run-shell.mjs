@@ -416,6 +416,34 @@ await check("at 1099x800 the switch and the control bar sit in toolbar rows arou
   return context;
 });
 
+// A short desktop window: the cover fit carries northern land up behind the
+// floating header and leaves little sea for the corner key.
+for (const [width, height] of [[1280, 600], [1366, 650], [1100, 600]]) {
+  await check(`at ${width}x${height} neither the floating header nor the corner key takes a ring's click`, async (expect) => {
+    const { context, page, errors } = await open("/", { width, height });
+    await page.waitForTimeout(600);
+    const covered = await page.evaluate(() => {
+      const out = [];
+      for (const marker of document.querySelectorAll(".map-marker")) {
+        const r = marker.getBoundingClientRect();
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        if (!r.width || x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+        const top = document.elementFromPoint(x, y);
+        const chrome = top && top.closest(".site-header, .atlas-foot");
+        if (chrome) out.push(`${marker.dataset.placeId} at ${Math.round(x)},${Math.round(y)} is under .${chrome.className.split(" ")[0]}`);
+      }
+      return out;
+    });
+    expect(!covered.length, covered.join("; "));
+    // The header's own controls still work.
+    await page.click("#search-input");
+    expect(await page.evaluate(() => document.activeElement === document.getElementById("search-input")),
+      "a click on the search field did not focus it");
+    expect(!errors.length, errors.join("; "));
+    return context;
+  });
+}
+
 await check("the full-screen class is in the markup, so nothing shifts when the scripts arrive", async (expect) => {
   const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   expect(/<body[^>]*\bclass="[^"]*\batlas-full\b/.test(html), "index.html's <body> does not carry atlas-full");
@@ -472,6 +500,7 @@ await check("without JavaScript the header is solid and the notice sits below it
     await route.fulfill({ response, body: (await response.text()).replace(/\(scripting: none\)/g, "(width: 1px)") });
   });
   await page.goto(server.origin + "/", { waitUntil: "load" });
+  await page.waitForTimeout(400);
   const h = await headerState(page);
   expect(h.position !== "fixed" && h.background !== "rgba(0, 0, 0, 0)", `the header is ${h.position} on ${h.background}`);
   expect(h.noteTop !== null && h.noteTop >= h.headerBottom - TOL,

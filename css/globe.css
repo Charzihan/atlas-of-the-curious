@@ -640,6 +640,23 @@
   }
   body.atlas-full .atlas-more:hover { text-decoration: underline; }
   body.atlas-full .atlas-more:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+  /* The floating header has no ground of its own: only the brand and the
+     search field take the pointer. Between and beside them a click belongs
+     to the map, where a short window carries Iceland's and Norway's rings. */
+  body.atlas-full.header-over-atlas .site-header { pointer-events: none; }
+  body.atlas-full.header-over-atlas .site-header :is(.brand, .search) { pointer-events: auto; }
+  /* A short window leaves the corner key less sea to lie on, and at its full
+     height it covers Rapa Nui's ring. It closes up, and the flat map's fixed
+     caption (the projection, which the map shows) steps aside; the globe's
+     readout of level and coordinates stays. */
+  @media (max-height: 760px) {
+    body.atlas-full .atlas-foot { bottom: 10px; padding-top: 8px; padding-bottom: 8px; }
+    body.atlas-full .atlas-foot-inner { gap: 5px; }
+    body.atlas-full .atlas-legend,
+    body.atlas-full .atlas-key { row-gap: 1px; }
+    body.atlas-full .atlas-scale.for-flat { display: none; }
+    body.atlas-full .atlas-more { padding-top: 5px; }
+  }
 }
 
 /* Without JavaScript there is no map to fill the window: css/noscript.css,
