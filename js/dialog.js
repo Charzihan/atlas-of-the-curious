@@ -42,7 +42,7 @@ import {
   materializeRichInlineLineRange
 } from "../vendor/pretext/rich-inline.js";
 import { prepareParagraph, breakLines, riverReport } from "./justify.js";
-import { readNote, writeNote, clearNote, postcardText } from "./notebook.js";
+import { readNote, writeNote, clearNote, postcardText, NOTE_MAX } from "./notebook.js";
 
 /* ------------------------------------------------------------------ *
  * Tuning                                                              *
@@ -66,6 +66,7 @@ const MIN_SLOT = 132;              // a strip narrower than this holds no text
 const NATURAL_FRAC = 0.94;
 const WIDTH_TRIALS = [0.94, 1, 1.06];
 const MAX_ROWS = 400;              // a runaway-loop guard, never reached
+const QUOTE_BELOW_ROWS = 0.5;      // air between a story's last line and a field note set under it
 
 const REVEAL_LINE_MS = 28;         // stagger between two lines arriving
 const REVEAL_TOTAL_MS = 1200;      // …capped so a long story still finishes fast
@@ -88,6 +89,7 @@ const SHY = "\u00AD";  // U+00AD SOFT HYPHEN
 const CHIP_PAD_X = 6;              // .chip-inline horizontal padding …
 const CHIP_BORDER = 1;             // … and border; together the `extraWidth`
 const CHIP_EXTRA = (CHIP_PAD_X + CHIP_BORDER) * 2;
+const CHIP_AIR = 2;                // clear space after a pill, before the next word
 
 /* ------------------------------------------------------------------ *
  * Soft hyphens for the long names                                     *
@@ -214,8 +216,12 @@ export function chipItems(text, fonts) {
       items.push({ text: str.slice(at, m.index), font: fonts.text });
       kinds.push("text");
     }
+    // A pill is as wide as its text, its tracking (.chip-inline is letter-
+    // spaced, and the font string alone does not say so), its padding and
+    // border; a little air keeps it off the word or bracket that follows.
     items.push({
-      text: m[0], font: fonts.chip, break: "never", extraWidth: CHIP_EXTRA
+      text: m[0], font: fonts.chip, break: "never",
+      extraWidth: CHIP_EXTRA + (fonts.chipLetterSpacing || 0) * m[0].length + CHIP_AIR
     });
     kinds.push("chip");
     at = m.index + m[0].length;
@@ -237,6 +243,30 @@ function boot(win, doc) {
   const $ = (id) => doc.getElementById(id);
   const dialog = $("place-dialog");
   if (!dialog) return;
+
+  // The close button holds the dialog's top corner while a long note scrolls
+  // (css/style.css). The head keeps that corner clear for it; the body does
+  // not, and the button sat on the ends of the lines passing under it. Once
+  // the head has scrolled away a plain strip stands behind the button, as
+  // the foot row stands behind its own, and the text passes beneath an edge
+  // instead. The strip takes no room in the flow. It waits for the head:
+  // a note that scrolls only a little keeps its title in view.
+  const closeButton = $("dialog-close");
+  const headEl = $("dialog-head");
+  let syncStrip = () => {};
+  if (closeButton && headEl && closeButton.parentNode === dialog) {
+    const strip = doc.createElement("div");
+    strip.className = "dialog-top";
+    strip.setAttribute("aria-hidden", "true");
+    dialog.insertBefore(strip, closeButton);
+    // 28px: the first line of the body is about to reach the button.
+    syncStrip = () => {
+      const left = headEl.getBoundingClientRect().bottom - dialog.getBoundingClientRect().top;
+      dialog.classList.toggle("is-scrolled", dialog.scrollTop > 0 && left <= 28);
+    };
+    dialog.addEventListener("scroll", syncStrip, { passive: true });
+    dialog.addEventListener("close", () => dialog.classList.remove("is-scrolled"));
+  }
 
   const DATA = win.ATLAS_DATA || { categories: [], places: [] };
   const placesById = new Map(DATA.places.map((p) => [p.id, p]));
@@ -343,6 +373,9 @@ function boot(win, doc) {
     input.className = "notebook-input";
     input.id = "notebook-input";
     input.setAttribute("rows", String(NOTE_MIN_LINES));
+    // The box holds no more than storage keeps (js/notebook.js), so what is
+    // shown under "Saved" is what a reload brings back.
+    input.maxLength = NOTE_MAX;
     input.setAttribute("spellcheck", "false");
     input.setAttribute("placeholder", "What would you write in the margin?");
 
@@ -424,7 +457,14 @@ function boot(win, doc) {
     const id = currentId;
     note.saveTimer = win.setTimeout(() => {
       note.saveTimer = null;
-      showSaved(writeNote(win, id, note.input.value));
+      const ok = writeNote(win, id, note.input.value);
+      showSaved(ok);
+      // A note that could not be kept (private mode, a full or blocked
+      // store) says so, and stays said while the text is on screen.
+      if (!ok && note.state && note.input.value) {
+        note.state.textContent = "Not saved: this browser is not storing notes";
+        note.state.classList.add("is-on");
+      }
     }, NOTE_SAVE_MS);
   }
 
@@ -450,11 +490,15 @@ function boot(win, doc) {
     const place = placesById.get(currentId);
     if (!place || !note.input) return;
     const text = postcardText(place, note.input.value);
-    const label = note.postBtn.textContent;
-    note.postBtn.textContent = "Postcard copied ✓";
-    win.setTimeout(() => { note.postBtn.textContent = label; }, 1500);
+    // "Copied" only once the clipboard has taken it.
+    const copied = () => {
+      if (note.postBtn.textContent.indexOf("copied") !== -1) return;
+      const label = note.postBtn.textContent;
+      note.postBtn.textContent = "Postcard copied ✓";
+      win.setTimeout(() => { note.postBtn.textContent = label; }, 1500);
+    };
     if (win.navigator && win.navigator.clipboard && win.navigator.clipboard.writeText) {
-      win.navigator.clipboard.writeText(text).catch(() => {
+      win.navigator.clipboard.writeText(text).then(copied, () => {
         win.prompt("Copy this postcard:", text);
       });
     } else {
@@ -727,7 +771,8 @@ function boot(win, doc) {
 
     // The pull quote normally sits in the first column under the drop cap. A
     // story too short to balance that column may set it atop the last one.
-    const attempt = (rows, qCol = 0) => {
+    // `below` sets it under the story instead, out of the text's way.
+    const attempt = (rows, qCol = 0, below = false) => {
       const obstacles = [];
       if (plan.capLines) {
         obstacles.push({
@@ -735,13 +780,16 @@ function boot(win, doc) {
           x: columns[0].x, w: plan.capWidth + CAP_GAP
         });
       }
-      const qRow = qCol ? 0 : quoteRowFor(plan, rows);
-      obstacles.push({
-        col: qCol, row0: qRow, rows: plan.quoteRows,
-        x: columns[qCol].x,
-        w: plan.quoteWidth >= colWidth ? colWidth : plan.quoteWidth + PQ_GAP
-      });
+      let qRow = qCol ? 0 : quoteRowFor(plan, rows);
+      if (!below) {
+        obstacles.push({
+          col: qCol, row0: qRow, rows: plan.quoteRows,
+          x: columns[qCol].x,
+          w: plan.quoteWidth >= colWidth ? colWidth : plan.quoteWidth + PQ_GAP
+        });
+      }
       const f = flowSpread(res, plan, columns, obstacles, rows, justify);
+      if (below) qRow = (f.colRows[qCol] || 0) + QUOTE_BELOW_ROWS;
       const taken = (res.para.candidates[f.colCursor[0]] || {}).wordWidthBefore || 0;
       // Balance what the eye sees: painted column heights, where the first
       // column also carries the pull quote. A text share alone left a short
@@ -755,7 +803,11 @@ function boot(win, doc) {
     };
 
     if (cols === 1) {
-      const only = attempt(rowsPerCol);
+      // One column, and a box that takes all of it: partway down, the story
+      // would stop in the middle of a sentence above the box and pick the
+      // sentence up again beneath it. The story is set whole and the box
+      // follows it.
+      const only = attempt(rowsPerCol, 0, plan.quoteWidth >= colWidth);
       flow = only.flow;
       quoteRow = only.quoteRow;
     } else {
@@ -830,7 +882,8 @@ function boot(win, doc) {
   }
 
   function buildFieldFlow(text, width) {
-    const fonts = { text: fieldFont().font, chip: T.fontFor("field-chip").font };
+    const chipFont = T.fontFor("field-chip");
+    const fonts = { text: fieldFont().font, chip: chipFont.font, chipLetterSpacing: chipFont.letterSpacing || 0 };
     const spec = chipItems(text, fonts);
     const prepared = prepareRichInline(spec.items);
     const lines = [];
@@ -1159,6 +1212,7 @@ function boot(win, doc) {
     // The head's text goes in before the dialog is shown, so the one geometry
     // read below sees the header at its real height.
     fillChrome(place);
+    const fresh = !dialog.open || currentId !== place.id;
     if (!dialog.open) {
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
@@ -1166,6 +1220,9 @@ function boot(win, doc) {
     if (!geom.read) readGeometry();
     stopStepAnimation();
     paint(computeLayout(place));
+    // A note starts at its top: the browser keeps a dialog's scroll offset
+    // from the last time it was open, and no scroll event says so.
+    if (fresh) { dialog.scrollTop = 0; syncStrip(); }
     highlight(place.id);
     syncIndex(place);
   }
@@ -1212,6 +1269,9 @@ function boot(win, doc) {
     index = (index + dir + list.length) % list.length;
     const place = list[index];
     if (!place) return;
+    // The address follows the note being read. Rewritten in place: stepping
+    // through forty notes is not forty Back presses.
+    if (dialog.open) replaceRoute("#/place/" + encodeURIComponent(place.id), false);
     if (!geom.read) readGeometry();
 
     const animate = flag("dialogAnimate") && !reduced() && dialog.open &&
@@ -1294,9 +1354,34 @@ function boot(win, doc) {
     const option = doc.createElement('option'); option.value = p.id; option.textContent = p.name;
     routeSelect.appendChild(option);
   }
+  // Rewrites the current history entry's hash. replaceState fires no
+  // hashchange, which the map and the view switch follow, so `announce`
+  // dispatches one for them.
+  function replaceRoute(hash, announce) {
+    if (win.location.hash === hash) return;
+    const oldURL = win.location.href;
+    try { win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + hash); }
+    catch (e) { return; /* file:// — the URL just lags */ }
+    if (announce && typeof win.HashChangeEvent === "function") {
+      win.dispatchEvent(new win.HashChangeEvent("hashchange", { oldURL, newURL: win.location.href }));
+    } else if (typeof win.CustomEvent === "function") {
+      win.dispatchEvent(new win.CustomEvent("atlas:route")); // js/app.js retitles the tab
+    }
+  }
   function revealMap(event, detail) {
     close();
-    win.location.hash = '#/';
+    // Readings are drawn on the flat map, so the route is the flat one. The
+    // note's entry is left the way any close leaves it (js/app.js rewrites
+    // it and steps back onto the entry it was opened from): rewritten alone
+    // it would stay behind as a second copy of the page, one Back press that
+    // does nothing. The map and the view switch follow hashchange.
+    if (typeof win.ATLAS_LEAVE_NOTE === 'function') {
+      const oldURL = win.location.href;
+      win.ATLAS_LEAVE_NOTE('#/');
+      if (win.location.href !== oldURL && typeof win.HashChangeEvent === 'function') {
+        win.dispatchEvent(new win.HashChangeEvent('hashchange', { oldURL, newURL: win.location.href }));
+      }
+    } else replaceRoute('#/', true);
     win.dispatchEvent(new win.CustomEvent(event, { detail }));
     doc.getElementById('text-atlas')?.scrollIntoView({ behavior: 'instant' });
     doc.getElementById('map-art-clear')?.focus({ preventScroll: true });

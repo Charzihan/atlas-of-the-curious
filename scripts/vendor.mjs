@@ -1,7 +1,9 @@
 /* Vendors the @chenglou/pretext ESM modules into vendor/pretext/ so the site
    stays fully self-hosted (strict CSP: script-src 'self', no CDN).
    Run: pnpm vendor   (or: node scripts/vendor.mjs)
-   Re-run after `pnpm install` if the dependency is upgraded. */
+   Re-run after `pnpm install` if the dependency is upgraded.
+   The library's LICENSE is copied beside the modules: its MIT terms ask for
+   the notice in every copy, and the credits page prints it from there. */
 import { copyFileSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,4 +29,6 @@ for (const rel of files) {
   copyFileSync(join(src, rel), target);
   console.log("vendored", rel);
 }
-console.log(`done: ${files.length} files -> vendor/pretext/`);
+copyFileSync(join(root, "node_modules", "@chenglou", "pretext", "LICENSE"), join(dest, "LICENSE"));
+console.log("vendored", "LICENSE");
+console.log(`done: ${files.length} files and the licence -> vendor/pretext/`);

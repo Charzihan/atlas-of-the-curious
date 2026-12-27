@@ -20,6 +20,14 @@ test('standalone HTML embeds executable code, styles, and matching CSP hashes', 
   assert.ok(!/<script[^>]+src=|<link[^>]+rel="stylesheet"/.test(html));
   assert.ok(!/^\s*(?:import|export)\s|\bimport\.meta/m.test(script));
   assert.ok(!html.includes('href="./"'), 'Home must not navigate out of the standalone file');
+  // The file travels alone: its credits link goes to the public page, and
+  // the licence of the library embedded in it is carried in the file.
+  assert.ok(!html.includes('../credits/'), 'no link to a credits page the file does not have beside it');
+  const site = JSON.parse(await readFile(new URL('../../site.json', import.meta.url), 'utf8'));
+  assert.ok(html.includes(`<a href="${site.url}credits/" target="_blank" rel="noreferrer">Full credits and licences ↗</a>`));
+  const licence = await readFile(new URL('../../vendor/pretext/LICENSE', import.meta.url), 'utf8');
+  assert.ok(html.includes(licence.trim()), 'the pretext licence text is embedded');
+  assert.ok(html.startsWith('<!doctype html>'));
   assert.match(html, /id="serif-toggle" type="checkbox" role="switch"/);
   assert.ok(html.includes('function paletteAsync('));
 });
@@ -28,7 +36,7 @@ test('bundled data loader loads the complete real geography using only embedded 
   const requests = [];
   const code = await bundleEarthxt('geography.js');
   const { loadGeography } = runInNewContext(code, {
-    TextEncoder,
+    TextEncoder, Response, Blob, DecompressionStream,
     fetch: async url => {
       assert.ok(url.startsWith('data:'), 'No server or network request is allowed');
       requests.push(url.slice(0, url.indexOf(',')));
@@ -37,6 +45,8 @@ test('bundled data loader loads the complete real geography using only embedded 
   });
   const geography = await loadGeography();
   assert.equal(requests.length, 2);
+  // Only the pack is embedded: the raw rasters would add 5.3 MB of base64.
+  assert.ok(code.length < 1.1 * 1024 * 1024, `${code.length}`);
   assert.equal(geography.countries.length, 242);
   assert.ok(geography.loadedBytes > 1324800);
   const sample = {};

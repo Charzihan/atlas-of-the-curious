@@ -144,4 +144,51 @@ h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); line-height: 1.1; margin: 4px 0 6px;
   margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line);
   color: var(--ink-dim); font-size: 0.82rem;
 }
+.foot p { margin: 0; }
 .foot .note { font-family: Verdana, Geneva, sans-serif; font-size: 0.72rem; }
+
+/* Neighbours in the dataset and the way to the full list, under the actions. */
+.more {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px;
+  margin-top: 26px;
+  font-family: Verdana, Geneva, sans-serif; font-size: 0.78rem; letter-spacing: 0.04em;
+}
+.more a, .index a, .foot a, .prose a { color: var(--gold); text-decoration: none; }
+.more a:hover, .index a:hover, .foot a:hover, .prose a:hover,
+.more a:focus-visible, .index a:focus-visible, .foot a:focus-visible, .prose a:focus-visible { text-decoration: underline; }
+
+/* places/index.html: the plain list of every place, one section per category.
+   The heading is the category badge of the place pages. */
+h2.badge { font-weight: normal; margin: 34px 0 4px; }
+.index { list-style: none; margin: 0; padding: 0; }
+/* A hanging indent: the glyph stands out to the left and every line of the
+   row (a wrapped name, a country pushed to its own line, the tagline) starts
+   at the same edge. The gap before the country hangs off the name, so it is
+   not carried to the start of a new line. */
+.index li { padding: 12px 0 12px 1.7rem; text-indent: -1.7rem; border-bottom: 1px solid var(--line); }
+.index a { font-size: 1.1rem; margin-right: 8px; }
+.index .mark { color: var(--accent, var(--gold)); display: inline-block; width: 1.3em; text-indent: 0; }
+.index .where {
+  color: var(--ink-dim);
+  font-family: Verdana, Geneva, sans-serif; font-size: 0.7rem;
+  text-transform: uppercase; letter-spacing: 0.08em;
+}
+.index .line { display: block; text-indent: 0; color: var(--ink-dim); font-size: 0.95rem; }
+
+/* credits/index.html: headed sections of running text, lists and one licence. */
+.prose h2 {
+  font-family: Verdana, Geneva, sans-serif; font-weight: normal;
+  font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--gold); margin: 34px 0 10px;
+}
+.prose p { margin: 0 0 14px; }
+.prose ul { margin: 0 0 14px; padding-left: 1.2em; color: var(--ink-dim); font-size: 0.95rem; }
+.prose li { margin-bottom: 6px; }
+.licence {
+  margin: 0; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--ink-dim);
+  font-family: "Courier New", monospace; font-size: 0.78rem; line-height: 1.5;
+  white-space: pre-wrap;
+}

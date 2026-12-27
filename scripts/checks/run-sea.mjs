@@ -2,7 +2,7 @@
    and the open ocean around it (scripts/checks/ocean.mjs) — without the rest of
    the smoke suite, for a fast edit/measure loop.
      node scripts/checks/run-sea.mjs */
-import { startServer, launchChromium, INSTALL_HINT } from "../browser-harness.mjs";
+import { startServer, launchChromium, INSTALL_HINT, describeTimingMode } from "../browser-harness.mjs";
 import { runSeaChecks, reportSeaChecks } from "./sea.mjs";
 import { runOceanChecks } from "./ocean.mjs";
 
@@ -13,6 +13,7 @@ if (!browser) {
 }
 let failed = false;
 const fail = (m) => { console.error(`  error: ${m}`); failed = true; };
+console.log(describeTimingMode());
 const server = await startServer();
 try {
   reportSeaChecks(await runSeaChecks(browser, server.origin), fail);

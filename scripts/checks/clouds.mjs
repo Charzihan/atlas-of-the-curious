@@ -11,16 +11,21 @@
 
      2. The same clouds on the page: ink actually on the cloud canvas, the
         canvas still in the monospace face with the serif atlas on, six distinct
-        shapes in the sky, a morph that cross-fades and resolves, the frame cost
-        of all of it under a 4x CPU throttle measured against the sprite path it
-        replaces, and `?noflags=asciiClouds` running the old blobs with a clean
-        console.
+        shapes in the sky, a morph that cross-fades and resolves, what all of
+        it costs the main thread per frame measured against the sprite path it
+        replaces (a timing budget: ATLAS_TIMING decides what a miss means), and
+        `?noflags=asciiClouds` running the old blobs with a clean console.
 
-   The two 4x CPU frame-time ceilings this phase must not break live in
+   The idle-sea frame budgets this phase must not break live in
    scripts/checks/sea.mjs and scripts/checks/map-art-extra.mjs; both run in
-   `pnpm smoke` alongside this file. */
+   `pnpm smoke` alongside this file.
+
+   This half takes two screenshots, clouds-1280.png and clouds-zoom.png. They
+   go to test-results/screenshots/; ATLAS_UPDATE_SCREENSHOTS=1 refreshes the
+   committed copies in docs/screenshots/ instead (screenshotPath in
+   ../browser-harness.mjs). */
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { cpuMeter, cheapest, fmtCpu, timingCheck, checkFrameCpu, screenshotPath } from '../browser-harness.mjs';
 import {
   generateCloud, generateCloudSet, makeRng, mixSeed,
   CLOUD_BOUNDS, CLOUD_GLYPHS, CLOUD_TEMPLATES, CELL_INTERIOR, CELL_OUTLINE
@@ -277,8 +282,7 @@ export async function runCloudChecks(browser, origin, fail) {
     await page.waitForTimeout(200);
 
     // Screenshots: the sky at 1280x800, and one cloud close up at zoom 2.5.
-    await mkdir('docs/screenshots', { recursive: true });
-    await page.screenshot({ path: 'docs/screenshots/clouds-1280.png' });
+    await page.screenshot({ path: screenshotPath('clouds-1280.png') });
     // Park a cloud in the middle of the map before zooming, so the close-up is
     // of a cloud and not of whatever the viewport centre happened to hold.
     await page.evaluate(() => {
@@ -291,17 +295,28 @@ export async function runCloudChecks(browser, origin, fail) {
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(2.5));
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.settle());
     await page.waitForTimeout(400);
-    await page.screenshot({ path: 'docs/screenshots/clouds-zoom.png' });
+    await page.screenshot({ path: screenshotPath('clouds-zoom.png') });
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.setZoom(1));
     await page.evaluate(() => window.ATLAS_MAP_DEBUG.settle());
 
     // The frame cost of drawing the sky in type, against the sprite path it
-    // replaces, under the same 4x CPU throttle the sea and serif checks use.
+    // replaces. Judged in main-thread CPU time per frame, unthrottled, the
+    // cheaper of two samples on each page (cpuMeter in ../browser-harness.mjs).
+    // The intervals under the 4x CPU throttle the sea and serif checks use are
+    // still taken and printed: they were the budget once, but under a throttle
+    // every frame lands on a whole vsync, so one quantum decided the p95.
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     const ascii = await page.evaluate(frames);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    const baseline = await page.evaluate(frames);
+    const cpuOf = async (ctx, pg) => {
+      const meter = await cpuMeter(ctx, pg);
+      const samples = [await meter.measure(frames, undefined, 120), await meter.measure(frames, undefined, 120)];
+      await meter.detach();
+      return cheapest(samples);
+    };
+    const asciiRun = await cpuOf(context, page);
+    const baseline = asciiRun.result;
 
     const blob = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const blobPage = await blob.newPage();
@@ -319,22 +334,22 @@ export async function runCloudChecks(browser, origin, fail) {
     await blobCdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     const sprite = await blobPage.evaluate(frames);
     await blobCdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const spriteRun = await cpuOf(blob, blobPage);
     for (const e of blobErrors) console.error(`  error: ${e}`);
     if (blobErrors.length) report(`?noflags=asciiClouds logged ${blobErrors.length} console/page error(s)`);
     await blob.close();
 
-    console.log(`clouds at 4x CPU: ascii avg ${ascii.avg.toFixed(2)}ms, p95 ${ascii.p95.toFixed(2)}ms; ` +
+    console.log(`clouds, main thread (${asciiRun.cpu.domain}, 1x CPU, cheaper of 2): ascii ${fmtCpu(asciiRun.cpu)}; ` +
+      `sprites ${fmtCpu(spriteRun.cpu)}`);
+    console.log(`clouds, frame intervals, not judged: at 4x CPU ascii avg ${ascii.avg.toFixed(2)}ms, p95 ${ascii.p95.toFixed(2)}ms; ` +
       `sprites avg ${sprite.avg.toFixed(2)}ms, p95 ${sprite.p95.toFixed(2)}ms; ` +
       `unthrottled vsync avg ${baseline.avg.toFixed(2)}ms`);
-    const ceiling = baseline.avg * 2 + 1;
-    for (const metric of ['avg', 'p95']) {
-      if (ascii[metric] > sprite[metric] * 1.25 + 1) {
-        report(`ascii clouds ${metric} ${ascii[metric].toFixed(2)}ms exceeds 1.25x the sprite path ${sprite[metric].toFixed(2)}ms`);
-      }
-      if (ascii[metric] > ceiling) {
-        report(`ascii clouds ${metric} ${ascii[metric].toFixed(2)}ms exceeds 2x vsync ${ceiling.toFixed(2)}ms`);
-      }
+    for (const key of ['script', 'task']) {
+      timingCheck(asciiRun.cpu[key] <= spriteRun.cpu[key] * 1.25 + 0.5,
+        `ascii clouds cost the main thread ${asciiRun.cpu[key].toFixed(2)}ms of ${key} per frame, ` +
+        `more than 1.25x the sprite path's ${spriteRun.cpu[key].toFixed(2)}ms`, report);
     }
+    checkFrameCpu('a frame with ascii clouds', asciiRun.cpu, report);
 
     for (const e of errors) console.error(`  error: ${e}`);
     if (errors.length) report(`the cloud page logged ${errors.length} console/page error(s)`);

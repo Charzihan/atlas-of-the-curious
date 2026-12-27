@@ -24,7 +24,25 @@ Older files still load:
 
 `riverRank` in `earthxt/lod.js` sets which rivers each level draws. The raster keeps every rank up to 6.
 
-The build enforces a 10 MB compressed budget for the geography payload. The files are served uncompressed unless the host enables HTTP gzip or Brotli. The diagnostics panel reports the decoded payload actually held in memory, not an estimate of the compressed transfer.
+## What the browser downloads
+
+`world.bin` is 3,974,400 bytes, and static hosts do not reliably compress a `.bin` file. So the globe downloads `world.bin.pack` instead: the same bytes through gzip at level 9, 666,059 bytes (16.8%). `loadGeography()` in `earthxt/geography.js` inflates it with the browser's `DecompressionStream`.
+
+| File | Bytes | Role |
+| --- | --- | --- |
+| `world.bin.pack` | 666,059 | What the globe fetches. |
+| `world.json` | 29,285 (7,372 with HTTP gzip) | Metadata, fetched alongside. |
+| `world.bin` | 3,974,400 | The canonical rasters, and the fallback download. |
+
+- **The pack is lossless.** It inflates byte for byte to `world.bin`; `test/earthxt/geography.test.mjs` checks that, so the two cannot drift apart unnoticed.
+- **`world.bin` stays canonical.** The tests and `scripts/build-map.mjs` read it, and the pack is derived from it.
+- **`world.bin` is also the fallback.** A browser without `DecompressionStream` (Safari before 16.4, Firefox before 113) fetches it and never requests the pack. So does any browser whose pack is missing, fails to inflate or does not match `world.json`. Publish both files.
+- **The loader sniffs the gzip magic bytes.** A host that serves the pack with `Content-Encoding: gzip` hands over inflated bytes, which load as they are. The name ends in `.pack`, not `.gz`, to make that unlikely.
+- **The single-file edition embeds only the pack.** `earthxt-standalone.html` is 1,364,728 bytes; with the raw rasters it was 5,774,069. It has no fallback file, so a browser without `DecompressionStream` shows the synthetic globe there.
+
+The build enforces a 10 MB compressed budget for the geography payload. The diagnostics panel reports the decoded payload actually held in memory (3.82 MiB with the metadata), not the transfer.
+
+A plainer gzip was chosen over a denser layout. Filtering the relief plane before gzip (each byte minus its west neighbour, as PNG does) would bring the pack to about 548 KB, 18% less, but the pack would then no longer be a plain gzip of `world.bin`: the loader would need its own format and decoder. Relief is about 90% of the packed bytes.
 
 No geography is fetched from a third party at runtime.
 
@@ -72,7 +90,14 @@ Ice-sheet surface: produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014
 
 ```sh
 pnpm fetch:earthxt-sources   # downloads the sources below into data/ (git-ignored)
-pnpm build:earthxt-data      # rasterizes them into earthxt/data/
+pnpm build:earthxt-data      # rasterizes them into earthxt/data/, and writes the pack
+```
+
+If only `world.bin` changed, or to check the pack, the sources are not needed:
+
+```sh
+node scripts/earthxt/pack-data.mjs           # rewrites world.bin.pack from world.bin
+node scripts/earthxt/pack-data.mjs --check   # fails if the pack is missing or stale
 ```
 
 The first command downloads:
@@ -82,7 +107,7 @@ The first command downloads:
 - 1,024 Terrain Tiles into `data/terrarium/`
 - the coarsest overview of about 8,100 Copernicus tiles, sampled into `data/ice-surface.bin`
 
-It keeps any file already present. The Copernicus step decodes tiles on worker threads and takes several minutes. The checked-in binary and metadata are all that's needed to develop, build and deploy the globe.
+It keeps any file already present. The Copernicus step decodes tiles on worker threads and takes several minutes. The checked-in binary, its pack and the metadata are all that's needed to develop, build and deploy the globe.
 
 `node scripts/earthxt/build-data.mjs [countries.geojson] [terrain-dir] [ice-surface.bin] [rivers.geojson]` accepts other inputs in the same formats.
 

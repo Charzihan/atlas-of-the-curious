@@ -2,7 +2,7 @@
    rest of the smoke suite, for a fast edit/look loop. The geometry half also
    runs on its own with `node scripts/checks/clouds.mjs` (no browser).
      node scripts/checks/run-clouds.mjs */
-import { startServer, launchChromium, INSTALL_HINT } from "../browser-harness.mjs";
+import { startServer, launchChromium, INSTALL_HINT, describeTimingMode } from "../browser-harness.mjs";
 import { runCloudChecks } from "./clouds.mjs";
 
 const { browser, reason } = await launchChromium();
@@ -12,6 +12,7 @@ if (!browser) {
 }
 let failed = false;
 const fail = (m) => { console.error(`  error: ${m}`); failed = true; };
+console.log(describeTimingMode());
 const server = await startServer();
 try {
   await runCloudChecks(browser, server.origin, fail);

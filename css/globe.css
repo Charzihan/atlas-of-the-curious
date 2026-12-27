@@ -77,6 +77,12 @@
   outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
+/* Under the globe the flat stage keeps its layout box (js/map.js still
+   measures it) but is not painted, and its marker loops stop: four map-size
+   canvases and forty pulsing rings are not composited beneath an opaque view. */
+#text-atlas[data-view="globe"] .map-stage { visibility: hidden; }
+#text-atlas[data-view="globe"] .map-marker,
+#text-atlas[data-view="globe"] .map-marker-ring { animation: none; }
 /* Paused motion stills the CSS loops of both projections too. */
 :root[data-motion="paused"] .map-marker,
 :root[data-motion="paused"] .map-marker-ring,
@@ -174,6 +180,8 @@
   letter-spacing: 0.08em;
   color: var(--ink-dim);
 }
+/* The engine failed to arrive (js/views.js): a sentence and one way on. */
+.loading-state.is-failed { padding: 0 24px; text-align: center; text-transform: none; letter-spacing: 0.02em; line-height: 1.6; }
 .loading-glyph { font-size: 46px; color: var(--gold); animation: globe-breathe 1.6s ease-in-out infinite; }
 @keyframes globe-breathe { 50% { opacity: 0.35; } }
 
@@ -260,7 +268,7 @@
 .zoom-group, .appearance-group { display: flex; gap: 6px; }
 .pan-pad[hidden], .appearance-toggle { display: none; }
 .turn-pad { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 999px; background: rgba(9, 13, 28, 0.82); }
-.turn-pad .map-btn { border-color: transparent; background: transparent; padding: 4px 8px; }
+.turn-pad .map-btn { border-color: transparent; background: transparent; padding: 4px 8px; min-width: 24px; }
 .lod-switch {
   display: flex;
   border: 1px solid var(--line);
@@ -318,6 +326,37 @@
 .atlas-filter-clear:hover, .atlas-filter-clear:focus-visible { background: var(--gold); color: #101a28; outline: none; }
 @media (pointer: coarse) { .atlas-filter-clear { min-height: 44px; padding: 4px 16px; } }
 .legend-item.is-empty { opacity: 0.45; }
+
+/* The key to the map's own symbols, under the categories: the same quiet
+   face as the legend, each sample drawn as the map draws it. */
+.atlas-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  flex: 1 0 100%;
+  margin: 0; padding: 0;
+  list-style: none;
+  font-family: Verdana, Geneva, sans-serif;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+.atlas-key li { display: inline-flex; align-items: center; gap: 7px; }
+.key-glyph { width: 14px; text-align: center; font: 0.82rem/1 var(--font-mono); color: var(--ink); }
+/* The rivers' blue (scripts/build-map.mjs, earthxt/renderer.js). */
+.key-glyph.key-river { color: rgb(126, 200, 240); }
+.key-ring {
+  flex: none;
+  display: inline-grid; place-items: center;
+  width: 14px; height: 14px;
+  border: 1.5px solid var(--gold); border-radius: 50%;
+  font: 600 0.56rem/1 var(--font-sans);
+  color: var(--gold);
+}
+.key-ring.key-ring-one { border-color: var(--ink-dim); color: var(--ink-dim); font: 0.5rem/1 var(--font-mono); }
+/* The full-screen atlas says that the page goes on; a stacked layout shows it. */
+.atlas-more { display: none; }
+.brand-line { display: none; }
 
 /* The flat map's readout line in the legend row, set in the same face. */
 .atlas-scale #view-level,
@@ -409,7 +448,9 @@
   .map-toolbar-top { justify-content: flex-end; }
   .map-toolbar .view-tools { flex: none; }
   .map-toolbar .atlas-filter {
-    flex: 1 0 100%; min-height: 44px;
+    /* min-width: a long query must clip inside the row (the count leads, so
+       it stays), not widen the row out of the screen. */
+    flex: 1 0 100%; min-width: 0; min-height: 44px;
     justify-content: space-between; gap: 8px;
     border-radius: 16px; font-size: 0.78rem; line-height: 1.25; padding: 3px 3px 3px 12px;
   }
@@ -509,10 +550,11 @@
 /* On wide screens either view, flat map or globe, fills the window: the site
    header floats over it (brand top left, search top right), the intro band
    steps aside, and the legend and readout sit in the lower-left corner
-   instead of a bar below the map. js/views.js sets body.atlas-full, and
-   body.header-over-atlas while the header floats over the atlas, so the
-   header keeps its solid ground over the rest of the page. Phones and tablets
-   keep the stacked layout, where page scrolling needs the room. */
+   instead of a bar below the map. index.html carries body.atlas-full and
+   body.header-over-atlas from the first paint; js/views.js drops the second
+   once the atlas has scrolled away, so the header keeps its solid ground over
+   the rest of the page. Phones and tablets keep the stacked layout, where
+   page scrolling needs the room. */
 @media (min-width: 1100px) {
   body.atlas-full .site-header {
     position: fixed; left: 0; right: 0; top: 0;
@@ -528,6 +570,15 @@
   body.atlas-full .header-inner { max-width: none; padding-left: 26px; padding-right: 26px; }
   body.atlas-full #text-atlas .atlas-overlay { display: none; }
   body.atlas-full .atlas-frame { height: max(560px, 100vh); height: max(560px, 100dvh); }
+  /* Flat map: a short scrim under the floating header. In a short window the
+     cover fit carries land up behind the title and the search, and a zoomed
+     map carries anything there; this gives them ground either way. It sits
+     over the map and under every control, and takes no pointer. */
+  body.atlas-full #text-atlas:not([data-view="globe"]) .map-viewport::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 116px;
+    background: linear-gradient(rgba(9, 13, 28, 0.9), rgba(9, 13, 28, 0.62) 46%, rgba(9, 13, 28, 0));
+    pointer-events: none; z-index: 8;
+  }
   /* Below the floating header, so the switch and the filter never meet it. */
   body.atlas-full .view-tools { top: 84px; }
   body.atlas-full .atlas-filter { top: 84px; }
@@ -535,14 +586,107 @@
   body.atlas-full #text-atlas { position: relative; }
   body.atlas-full .atlas-foot {
     position: absolute; left: 26px; bottom: 14px; z-index: 9;
-    padding: 12px 16px;
-    max-width: 280px;
+    padding: 11px 16px;
+    max-width: 320px;
     background: rgba(9, 13, 28, 0.82);
     border: 1px solid var(--line);
     border-radius: 14px;
     backdrop-filter: blur(6px);
   }
-  body.atlas-full .atlas-foot-inner { max-width: none; padding: 0; flex-direction: column; align-items: flex-start; gap: 10px; }
-  body.atlas-full .atlas-legend { flex-direction: column; gap: 6px; }
+  body.atlas-full .atlas-foot-inner { max-width: none; padding: 0; flex-direction: column; align-items: flex-start; gap: 8px; }
   body.atlas-full .atlas-scale { font-size: 0.72rem; line-height: 1.5; }
+  /* The corner key grows sideways, not upwards: categories and symbols run
+     in two columns, so the panel stays no taller than the seven-row legend
+     it used to be and covers no more of the Pacific's rings. */
+  body.atlas-full .atlas-legend,
+  body.atlas-full .atlas-key {
+    display: grid;
+    grid-template-columns: 140px auto; /* one first column for both lists */
+    justify-content: start;
+    gap: 4px 14px;
+    flex: none;
+  }
+  body.atlas-full .atlas-legend { grid-template-rows: repeat(4, auto); grid-auto-flow: column; }
+  body.atlas-full .atlas-legend .legend-item { font-size: 0.74rem; white-space: nowrap; }
+  body.atlas-full .atlas-key li { white-space: nowrap; }
+  /* The readout wraps inside the lists' width instead of widening the panel
+     into the globe's control bar. */
+  body.atlas-full .atlas-scale { max-width: 272px; }
+  /* Just past the breakpoint the map is at its smallest and South America's
+     rings stand close to the panel: it keeps to the very corner. */
+  @media (max-width: 1279px) { body.atlas-full .atlas-foot { left: 14px; padding-left: 12px; padding-right: 12px; } }
+  /* One line under the brand says what this is while the header floats, on
+     the same dark ground as the search field so it reads over land. */
+  body.atlas-full.header-over-atlas .brand {
+    display: grid; grid-template-columns: auto auto; justify-content: start;
+    margin: -6px 0 -6px -12px; padding: 6px 14px 7px 12px;
+    border-radius: 14px;
+    background: rgba(9, 13, 28, 0.82);
+  }
+  body.atlas-full.header-over-atlas .brand-line {
+    display: block; grid-column: 2;
+    font: 0.72rem/1.4 Verdana, Geneva, sans-serif;
+    letter-spacing: 0.01em;
+    color: var(--ink-dim);
+  }
+  /* The last line of the corner key: the field notes are further down. */
+  body.atlas-full .atlas-more {
+    display: block; align-self: stretch;
+    padding-top: 7px;
+    border-top: 1px solid var(--line);
+    font: 0.72rem/1.5 Verdana, Geneva, sans-serif;
+    color: var(--gold);
+    text-decoration: none;
+  }
+  body.atlas-full .atlas-more:hover { text-decoration: underline; }
+  body.atlas-full .atlas-more:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+  /* The floating controls lie over a map that moves, and a blurred backdrop
+     is worked out again with every frame of sea under it. They stand on
+     near-solid ground instead, which also keeps the characters underneath
+     from showing through the labels. (css/style.css does the same for
+     .map-btn, next to its base rule.) */
+  body.atlas-full :is(.atlas-foot, .view-switch, .motion-btn, .lod-switch, .turn-pad, .atlas-filter) {
+    background-color: rgba(9, 13, 28, 0.95);
+    backdrop-filter: none;
+  }
+  /* The floating header has no ground of its own: only the brand and the
+     search field take the pointer. Between and beside them a click belongs
+     to the map, where a short window carries Iceland's and Norway's rings. */
+  body.atlas-full.header-over-atlas .site-header { pointer-events: none; }
+  body.atlas-full.header-over-atlas .site-header :is(.brand, .search) { pointer-events: auto; }
+  /* A short window leaves the corner key less sea to lie on, and at its full
+     height it covers Rapa Nui's ring. It closes up, and the flat map's fixed
+     caption (the projection, which the map shows) steps aside; the globe's
+     readout of level and coordinates stays. */
+  @media (max-height: 760px) {
+    body.atlas-full .atlas-foot { bottom: 10px; padding-top: 8px; padding-bottom: 8px; }
+    body.atlas-full .atlas-foot-inner { gap: 5px; }
+    body.atlas-full .atlas-legend,
+    body.atlas-full .atlas-key { row-gap: 1px; }
+    body.atlas-full .atlas-scale.for-flat { display: none; }
+    body.atlas-full .atlas-more { padding-top: 5px; }
+  }
+}
+
+/* Without JavaScript there is no map to fill the window: css/noscript.css,
+   which index.html links from inside <noscript>, puts the page back in its
+   stacked reading order. When the scripts run but js/views.js does not, the
+   page drops both classes itself (js/app.js). */
+
+/* ---------- Forced colours (Windows contrast themes) ---------- */
+/* The map is a picture: its glyph colours are tuned for the dark ground, so
+   the viewport keeps its own palette (and the controls floating inside it
+   theirs) instead of landing on the system's canvas colour. Everything else
+   takes the system colours, where a pressed or selected control would look
+   like any other: those say so in the system's highlight pair. */
+@media (forced-colors: active) {
+  .map-viewport { forced-color-adjust: none; background-color: #0b1020; }
+  .map-toolbar :is(.view-btn, .map-btn, .motion-btn)[aria-pressed="true"],
+  .chip.active {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+  .map-toolbar .map-btn:disabled, .ghost-btn:disabled { color: GrayText; border-color: GrayText; }
 }

@@ -2,11 +2,11 @@
  * data resources become data URLs and stylesheets are expanded in cascade order.
  * Unsupported syntax and circular module imports fail the build. */
 import { createHash } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
-import { root, runtimeGraph, moduleImports, moduleResources, declarationExports,
+import { root, runtimeGraph, publicCredits, moduleImports, moduleResources, declarationExports,
   assertNoModuleSyntax, stylesheetLinks, scriptLinks, cssImports, resolveReference, resolveCSSReference } from './graph.mjs';
 
 function bundleModules(graph, entry, entries = [entry]) {
@@ -84,7 +84,8 @@ const hash = text => createHash('sha256').update(text).digest('base64');
 
 export async function buildStandalone() {
   const graph = await runtimeGraph();
-  const template = graph.get('earthxt/index.html').bytes.toString('utf8');
+  // The file travels alone: its credits link goes to the public page.
+  const template = await publicCredits(graph.get('earthxt/index.html').bytes.toString('utf8'));
   const links = stylesheetLinks(template);
   const css = links.map(link => inlineStyles(graph, resolveReference('earthxt/index.html', link.reference))).join('\n');
   const bundled = bundlePageScripts(graph, template);
@@ -99,6 +100,10 @@ export async function buildStandalone() {
     .replace('href="../"', 'href="./index.html"')
     .replace('</body>', () => `<script>${script}</script>\n</body>`);
   if (/<script[^>]+src=|<link[^>]+rel="stylesheet"/.test(html)) throw new Error('An external runtime dependency remains.');
+  // The embedded pretext modules keep their licence notice with them.
+  const licence = (await readFile(new URL('vendor/pretext/LICENSE', root), 'utf8')).trim();
+  if (licence.includes('--')) throw new Error('The pretext licence cannot be carried in an HTML comment.');
+  html = html.replace(/^<!doctype html>\n/i, doctype => `${doctype}<!-- This file embeds @chenglou/pretext (vendor/pretext), under this licence:\n\n${licence}\n-->\n`);
   const output = new URL('earthxt-standalone.html', root);
   await writeFile(output, html);
   return { output, html };

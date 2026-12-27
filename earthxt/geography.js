@@ -89,12 +89,47 @@ export const syntheticGeography = {
   },
 };
 
+/** Inflate a gzip stream with the platform's own decoder. */
+function inflate(buffer) {
+  return new Response(new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
+/** The rasters travel as data/world.bin.pack, a gzip copy of data/world.bin
+ * (scripts/earthxt/pack-data.mjs) a sixth of its size. The raw file stays
+ * beside it as the fallback for a browser without DecompressionStream
+ * (Safari before 16.4, Firefox before 113) and for a pack that is missing,
+ * fails to inflate or does not match the metadata. Its address is derived
+ * from the pack's, not written as a second module-relative URL, so the
+ * packagers (scripts/earthxt/graph.mjs) do not count it as a runtime file:
+ * the single-file edition embeds the pack alone, as a data: URL with no
+ * sibling, and so has no raw fallback. */
 export async function loadGeography() {
-  const [metadataResponse, binaryResponse] = await Promise.all([
-    fetch(new URL('./data/world.json', import.meta.url)),
-    fetch(new URL('./data/world.bin', import.meta.url)),
+  const packURL = String(new URL('./data/world.bin.pack', import.meta.url));
+  const rawURL = packURL.endsWith('.pack') ? packURL.slice(0, -'.pack'.length) : null;
+  const get = async url => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Could not load the local geography.');
+    return response;
+  };
+  const raw = async () => {
+    if (!rawURL) throw new Error('Could not load the local geography.');
+    return (await get(rawURL)).arrayBuffer();
+  };
+  const packed = async () => {
+    const buffer = await (await get(packURL)).arrayBuffer(), head = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
+    // Sniff the gzip magic instead of trusting the name: a host that serves
+    // the pack with Content-Encoding has the browser inflate it already.
+    return head[0] === 0x1f && head[1] === 0x8b ? inflate(buffer) : buffer;
+  };
+  const canInflate = typeof DecompressionStream === 'function';
+  // Remember which file answered: only a pack is worth a second opinion.
+  let fromPack = canInflate;
+  const [text, first] = await Promise.all([
+    get(new URL('./data/world.json', import.meta.url)).then(response => response.text()),
+    canInflate ? packed().catch(() => { fromPack = false; return raw(); }) : raw(),
   ]);
-  if (!metadataResponse.ok || !binaryResponse.ok) throw new Error('Could not load the local geography.');
-  const [text, buffer] = await Promise.all([metadataResponse.text(), binaryResponse.arrayBuffer()]);
-  return new Geography(JSON.parse(text), buffer, new TextEncoder().encode(text).byteLength);
+  const metadata = JSON.parse(text);
+  // A pack left behind by an older build must not replace the canonical file.
+  const buffer = fromPack && rawURL && first.byteLength !== metadata.bytes ? await raw() : first;
+  return new Geography(metadata, buffer, new TextEncoder().encode(text).byteLength);
 }

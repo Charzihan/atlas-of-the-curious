@@ -354,7 +354,11 @@ function boot(win, doc) {
     if (page.accessible) {
       const a = doc.createElement("p");
       a.className = "visually-hidden";
-      const parts = [page.place.name, page.place.story];
+      // The heading lines above the story are painted spans hidden from
+      // assistive technology, so the prose carries them too.
+      const place = page.place;
+      const native = place.nativeName && place.nativeName !== place.name ? place.nativeName + "." : "";
+      const parts = [place.name + ".", native, place.country + ", " + place.region + ".", place.tagline, place.story].filter(Boolean);
       if (page.place.fact) parts.push("Field note. " + page.place.fact);
       if (page.accessible.note) parts.push("Your note. " + page.accessible.note);
       a.textContent = parts.join(" ");
@@ -458,6 +462,10 @@ function boot(win, doc) {
 
   function syncChrome() {
     const page = pages[current - 1];
+    // The ends of the book: the arrows say so but stay focusable, so the
+    // focus is not thrown off a button that has just run out of pages.
+    const ends = [[$("reader-prev"), current <= 1], [$("reader-next"), current >= pages.length]];
+    for (const [btn, off] of ends) if (btn) btn.setAttribute("aria-disabled", String(off));
     if (countEl) {
       countEl.textContent = pages.length
         ? "page " + current + " of " + pages.length
@@ -468,6 +476,11 @@ function boot(win, doc) {
     }
   }
 
+  // A rewritten hash fires no hashchange; js/app.js retitles the tab on this.
+  function routeChanged() {
+    if (typeof win.CustomEvent === "function") win.dispatchEvent(new win.CustomEvent("atlas:route"));
+  }
+
   function syncRoute() {
     const page = pages[current - 1];
     if (!page) return;
@@ -475,7 +488,9 @@ function boot(win, doc) {
     if (win.location.hash === hash) return;
     try {
       const u = new win.URL(win.location.href);
-      win.history.replaceState(null, "", u.pathname + u.search + hash);
+      // The entry keeps its state: js/app.js marks there how it was opened.
+      win.history.replaceState(win.history.state, "", u.pathname + u.search + hash);
+      routeChanged();
     } catch (e) { /* file:// — the reader still works, the URL just lags */ }
   }
 
@@ -574,8 +589,22 @@ function boot(win, doc) {
     }
     lastFocus = null;
     // Leaving the route is what closes the reader, so a close from inside
-    // (Escape, the ✕) has to leave the route too.
-    if (/^#\/read\//.test(win.location.hash || "")) win.location.hash = "#/";
+    // (Escape, the ✕) has to leave the route too: back to the view that is
+    // showing underneath, so Back does not reopen the book and a reload keeps
+    // the globe. js/app.js knows whether the book's entry was opened from
+    // this page and can be stepped back out of; without it the entry is
+    // rewritten in place.
+    if (/^#\/read\//.test(win.location.hash || "")) {
+      const atlas = doc.getElementById("text-atlas");
+      const base = atlas && atlas.dataset.view === "globe" ? "#/globe" : "#/";
+      if (typeof win.ATLAS_LEAVE_NOTE === "function") win.ATLAS_LEAVE_NOTE(base);
+      else {
+        try {
+          win.history.replaceState(win.history.state, "", win.location.pathname + win.location.search + base);
+          routeChanged();
+        } catch (e) { win.location.hash = base; }
+      }
+    }
   }
 
   /* ---- Keyboard and pointer ---------------------------------------- */
